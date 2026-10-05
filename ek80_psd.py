@@ -9,8 +9,10 @@ Requirements:
     pip install echopype scipy numpy matplotlib
 
 Usage:
-    ek80-psd file.raw --skip-pulse
-    ek80-psd file.raw --skip-pulse --show-filter --out psd.png
+    ek80-psd file.raw
+    ek80-psd file.raw --show-filter --out psd.png
+    ek80-psd file.raw --ne-time 21:02:32
+    ek80-psd file.raw --keep-pulse
     ek80-psd file.raw --nperseg 512 --min-sample 500 --max-sample 20000
     ek80-psd file.raw --units relative
 
@@ -58,8 +60,12 @@ In active mode, each ping begins with the transmit pulse, which can be
 roughly 100 dB above the noise. In the passive-mode example file examined
 during development, a burst of similar duration was also present at the
 start of every ping; its origin has not been established. Either burst
-dominates a PSD of the whole record. The option --skip-pulse finds the end
-of the burst and excludes it from the PSD; alternatively, set --min-sample.
+dominates a PSD of the whole record. By default, the script therefore finds
+where the burst ends in each channel and excludes the earlier samples from
+the PSD and the noise summary values. The option --keep-pulse includes them
+instead. The option --min-sample sets a later first sample if needed; the
+later of the two is used. The EK80 Noise Estimate always excludes the
+burst.
 
 Received electric power (dB re 1 W/Hz)
 ---------------------------------------
@@ -114,14 +120,46 @@ measured power; for a noise field arriving from many directions, the true
 pressure level differs because the beam pattern weights each direction. A
 measured receive sensitivity curve is required for absolute noise levels.
 
+EK80 Noise Estimate (dB re 1 W)
+-------------------------------
+The script also computes a value intended to reproduce the single "Noise
+Estimate" that the EK80 software displays, in dB rel 1 W. [KM] does not
+give its formula; the method below was found by comparing candidate
+calculations with values read from the EK80 software for several passive
+files (see analysis/README.md). For each ping, the script:
+  1. Averages the complex samples over the sectors (Eq. 6 of [A21]). For
+     LFM pings, each sector is first pulse-compressed with the filtered
+     transmit replica, normalised by the squared l2-norm of the replica
+     (Eqs. 3-5); this uses echopype's implementation. CW pings are not
+     pulse-compressed.
+  2. Converts each sample to received power into a matched load with
+     Eq. 12, using the same impedances as for the PSD.
+  3. Averages the power linearly over all samples after the start-of-ping
+     burst plus two replica lengths, so that the compression does not
+     spread the burst into the samples used.
+The displayed value is then the mean, in dB, of the per-ping values over
+the most recent pings, up to 200, which is the default calculation
+interval of the EK80 software. By default the pings up to the end of the
+file are used; --ne-time selects the pings up to a given time, so that the
+result can be compared with the value shown at that point in a playback.
+For CW, this method reproduced the two EK80 values available to within
+0.1 dB. For LFM, it agreed with six EK80 values to within 1.7 dB but not
+exactly; the remaining difference is not explained. The data available
+also cannot establish whether the EK80 averages the per-ping values in
+watts or in dB.
+
 Noise summary values
 --------------------
 The three values are modelled on the quantities that [KM] lists for LFM
-pulses, but they are computed here from the Welch PSD over the transmit
-band recorded in the file:
+pulses, but they are computed here from the Welch PSD:
   * Mean noise level is the mean of the PSD over the band.
   * Estimated noise floor is the mean of the quietest 10% of the PSD bins in
     the band.
+For an LFM pulse, the band is the transmit band recorded in the file. For
+a CW pulse, the recorded start and stop frequencies are equal, so the band
+is instead the nominal bandwidth of the transmitted pulse, from
+f - 1/(2*tau) to f + 1/(2*tau), where f is the transmit frequency and tau
+is the pulse duration.
   * CW band noise is the mean of the PSD within a band centred on the
     nominal frequency. [KM] defines this band as the bandwidth of a 512 us
     pulse but does not give its width; this script uses 1/(512 us), or
@@ -153,6 +191,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from scipy import signal
 import echopype as ep
+import echopype.calibrate.ek80_complex as ek80_complex
 
 
 # --------------------------------------------------------------------------- #
@@ -363,6 +402,117 @@ def noise_summary(freq, psd, f_lo, f_hi, f_nominal, cw_bandwidth):
     return out
 
 
+def summary_band(ds, ch):
+    """Return the band (f_lo, f_hi) in Hz for the noise summary values.
+
+    For an LFM pulse, the band is the transmit band recorded in the file.
+    If the band is narrower than 1/tau, as it is for a CW pulse, whose start
+    and stop frequencies are equal, the band is the nominal bandwidth of the
+    transmitted pulse, centred on the transmit frequency and extending
+    1/(2*tau) on each side. Returns None if the file lacks the frequencies
+    or the pulse duration needed.
+    """
+    f_lo = channel_values(ds, "transmit_frequency_start", ch)
+    f_hi = channel_values(ds, "transmit_frequency_stop", ch)
+    if not (f_lo.size and f_hi.size):
+        return None
+    f_lo, f_hi = f_lo.min(), f_hi.max()
+    tau = scalar_per_channel(ds, "transmit_duration_nominal", ch)
+    if tau and f_hi - f_lo < 1.0 / tau:
+        f_c = 0.5 * (f_lo + f_hi)
+        return f_c - 0.5 / tau, f_c + 0.5 / tau
+    return f_lo, f_hi
+
+
+def is_cw_group(ds):
+    """Return True if every ping in a beam group is a CW ping."""
+    types = channel_strings_all(ds, "transmit_type")
+    return bool(types) and types <= {"CW"}
+
+
+def channel_strings_all(ds, name):
+    """Return the set of non-empty string values of a variable, all channels."""
+    if name not in ds:
+        return set()
+    vals = np.asarray(ds[name].values).astype(str).ravel()
+    return set(v for v in vals if v not in ("", "nan"))
+
+
+def compress_group(ds, vend):
+    """Return the pulse-compressed samples of a beam group and the replicas.
+
+    Each sector is correlated with the filtered and decimated transmit
+    replica and normalised by the squared l2-norm of the replica (Eqs. 3-5
+    of [A21]), using echopype's implementation. Returns (pc, replicas),
+    where pc has the same dimensions as the complex samples and replicas
+    maps each channel to its replica. CW groups are not compressed, so pc is
+    None for them, but their replicas are still returned.
+    """
+    coeff = ek80_complex.get_filter_coeff(vend)
+    mode = "CW" if is_cw_group(ds) else "BB"
+    replicas, _ = ek80_complex.get_transmit_signal(
+        ds, coeff, mode, vend["receiver_sampling_frequency"])
+    if mode == "CW":
+        return None, replicas
+    pc = (ek80_complex.compress_pulse(backscatter=get_complex(ds),
+                                      chirp=replicas)
+          / ek80_complex.get_norm_fac(chirp=replicas))
+    return pc, replicas
+
+
+def ek80_noise_estimate(ds, ch, samples, replica, z_rx, z_td,
+                        until=None, max_pings=200):
+    """Return the EK80-style Noise Estimate of one channel in dB re 1 W.
+
+    samples is a DataArray with dimensions (ping_time, beam, range_sample)
+    holding the pulse-compressed samples for LFM, or the recorded samples
+    for CW. For each ping, the samples are averaged over the sectors
+    (Eq. 6 of [A21]) and converted to received power into a matched load
+    (Eq. 12), and the power is averaged linearly over all samples after the
+    start-of-ping burst plus two replica lengths. The result is the mean, in
+    dB, of the per-ping values of the last max_pings pings at or before
+    `until` (a numpy datetime64, or None for the end of the file). Returns
+    (value_db, n_pings), or (None, 0) if no ping has valid samples.
+    """
+    x = samples.sel(channel=ch).transpose("ping_time", "beam", "range_sample")
+    n_u = x.sizes["beam"]
+    k = n_u * (abs(z_rx + z_td) / z_rx) ** 2 / z_td / (2 * np.sqrt(2)) ** 2
+    raw = get_complex(ds).sel(channel=ch).transpose(
+        "ping_time", "beam", "range_sample").values
+    first = pulse_end_sample(raw) + 2 * len(replica)
+    y = x.mean(dim="beam").values[:, first:]
+
+    per_ping = []
+    for t, row in zip(x.ping_time.values, y):
+        if until is not None and t > until:
+            break
+        p = k * np.abs(row) ** 2
+        # Samples are NaN where a ping is shorter than the longest one, and
+        # every sample is NaN at the ping times of other channels that share
+        # this beam group; exact zeros also occur in padding.
+        p = p[np.isfinite(p) & (p > 0)]
+        if p.size:
+            per_ping.append(10 * np.log10(p.mean()))
+    if not per_ping:
+        return None, 0
+    recent = per_ping[-max_pings:]
+    return float(np.mean(recent)), len(recent)
+
+
+def parse_ne_time(text, first_ping):
+    """Convert --ne-time to numpy datetime64.
+
+    The text may be a full ISO 8601 date and time, or a time of day such as
+    21:02:32, which is taken to be on the date of the first ping.
+    """
+    if text is None:
+        return None
+    if "T" in text or "-" in text:
+        return np.datetime64(text)
+    day = str(np.datetime64(first_ping, "D"))
+    return np.datetime64(f"{day}T{text}")
+
+
 def centre_frequency(ds, ch):
     """Return the centre frequency of a channel's transmit band in Hz.
 
@@ -566,9 +716,23 @@ def main():
     ap.add_argument("--cw-noise-bandwidth", type=float, default=1 / 512e-6,
                     help="The bandwidth in Hz used for 'CW band noise' "
                          "(default 1/(512 us) = 1953 Hz).")
+    ap.add_argument("--ne-time", default=None,
+                    help="Compute the EK80 Noise Estimate from the pings up "
+                         "to this time, given as HH:MM:SS on the date of the "
+                         "file or as a full ISO 8601 time (default: the end "
+                         "of the file).")
+    ap.add_argument("--ne-pings", type=int, default=200,
+                    help="The number of most recent pings averaged for the "
+                         "EK80 Noise Estimate (default 200, the EK80 default "
+                         "calculation interval).")
+    ap.add_argument("--keep-pulse", action="store_true",
+                    help="Include the burst at the start of each ping in the "
+                         "PSD. By default it is detected and excluded.")
+    # --skip-pulse was the option before burst exclusion became the default.
+    # It is still accepted so that existing commands keep working, but it
+    # has no effect and is hidden from the help text.
     ap.add_argument("--skip-pulse", action="store_true",
-                    help="Detect the burst at the start of each ping and "
-                         "exclude it from the PSD.")
+                    help=argparse.SUPPRESS)
     ap.add_argument("--show-filter", action="store_true",
                     help="Overlay the combined response of the two receiver "
                          "filter stages stored in the file.")
@@ -592,6 +756,10 @@ def main():
         except ValueError as e:
             print(f"  skipping group: {e}")
             continue
+        # Pulse-compress LFM groups once, for the EK80 Noise Estimate.
+        pc, replicas = compress_group(ds, vend)
+        ne_samples = cplx_da if pc is None else pc
+        until = parse_ne_time(args.ne_time, ds["ping_time"].values[0])
 
         for ch in ds["channel"].values:
             report_channel(ds, ch)
@@ -617,7 +785,7 @@ def main():
 
             cplx = da.values
             min_sample = args.min_sample
-            if args.skip_pulse:
+            if not args.keep_pulse:
                 end = pulse_end_sample(cplx)
                 print(f"    start-of-ping burst ends at sample {end} "
                       f"({end / fs * 1e3:.2f} ms); earlier samples excluded")
@@ -663,12 +831,28 @@ def main():
                       f"{f_nom/1e3:g} kHz, c = {c:.1f} m/s, rho = {args.rho:g}"
                       f" -> dB re 1 uPa^2/Hz = dB re 1 W/Hz + {offset:.1f} dB")
 
-            # Compute the three noise summary values over the transmit band.
-            f_lo = channel_values(ds, "transmit_frequency_start", ch)
-            f_hi = channel_values(ds, "transmit_frequency_stop", ch)
+            # Compute the EK80 Noise Estimate (see the module docstring).
+            ne = None
+            z_rx = scalar_per_channel(vend, "impedance_transceiver", ch)
+            if z_rx:
+                ne, n_ne = ek80_noise_estimate(
+                    ds, ch, ne_samples, replicas[ch], z_rx, args.z_transducer,
+                    until=until, max_pings=args.ne_pings)
+                if ne is not None:
+                    method = ("uncompressed" if pc is None
+                              else "pulse-compressed")
+                    when = f" up to {args.ne_time}" if args.ne_time else ""
+                    print(f"    EK80 Noise Estimate   : {ne:7.1f} dB re 1 W "
+                          f"({method}, mean of {n_ne} pings{when})")
+
+            # Compute the three noise summary values. For CW pulses the
+            # band is the nominal bandwidth of the pulse (see summary_band).
+            band = summary_band(ds, ch)
             stats = {}
-            if f_lo.size and f_hi.size:
-                stats = noise_summary(freq, psd, f_lo.min(), f_hi.max(), f_nom,
+            if band is not None:
+                print(f"    summary band         : {band[0]/1e3:.3f}-"
+                      f"{band[1]/1e3:.3f} kHz")
+                stats = noise_summary(freq, psd, band[0], band[1], f_nom,
                                       args.cw_noise_bandwidth)
             unit = "dB re 1 W/Hz" if args.units == "watts" else "dB re 1 unit^2/Hz"
             for name, val in stats.items():
@@ -679,7 +863,7 @@ def main():
 
             results[str(ch)] = dict(freq=freq, psd=psd, fs=fs, H=H,
                                     settings=settings_summary(ds, ch),
-                                    offset=offset, stats=stats)
+                                    offset=offset, stats=stats, ne=ne)
 
     if not results:
         sys.exit("No complex data could be processed.")
@@ -710,8 +894,10 @@ def main():
                 "right", functions=(lambda y, o=offset: y + o,
                                     lambda y, o=offset: y - o))
             sec.set_ylabel("dB re 1 $\\mu$Pa$^2$/Hz\n(nominal sensitivity)")
-        if r["stats"]:
+        if r["stats"] or r["ne"] is not None:
             lines = []
+            if r["ne"] is not None:
+                lines.append(f"EK80 Noise Estimate: {r['ne']:.1f} dB re 1 W")
             for name, val in r["stats"].items():
                 v = 10 * np.log10(val)
                 txt = f"{name}: {v:.1f}"
