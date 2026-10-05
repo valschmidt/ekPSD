@@ -11,10 +11,9 @@ Requirements:
 Usage:
     ek80-psd file.raw
     ek80-psd file.raw --show-filter --out psd.png
-    ek80-psd file.raw --ne-time 21:02:32
     ek80-psd file.raw --keep-pulse
     ek80-psd file.raw --nperseg 512 --min-sample 500 --max-sample 20000
-    ek80-psd file.raw --units relative
+    ek80-psd file.raw --units watts
 
 References
 ----------
@@ -24,6 +23,7 @@ References
       arXiv:2104.07248.
 [KM]  Kongsberg. Simrad EK80 Reference Manual, 395234/M, Diagnostics dialog
       box, Noise page.
+      https://www.kongsbergdiscovery.online/ek80/ref/ek80_ref_en_us.pdf
 [KI]  Kongsberg. EK80 interface specification, raw file datagrams.
       https://www.kongsbergdiscovery.online/ek80/interface_en/default.html
 
@@ -31,10 +31,17 @@ Output
 ------
 For each channel, the script prints the settings stored in the file
 (channel mode, pulse type, transmit power, pulse duration for CW pulses,
-frequency band and sample rate) followed by three noise summary values. It
-then plots one axis per channel, stacked vertically. The left axis shows the
-PSD in dB re 1 W/Hz. The right axis shows the same PSD in dB re 1 uPa^2/Hz,
-converted with the nominal receive sensitivity described below.
+frequency band and sample rate) followed by the three noise values that the
+Noise page of the EK80 software reports (see "Noise summary values"). It
+then plots one axis per channel, stacked vertically. By default, the PSD
+and the noise values are given in dB re 1 uPa/sqrt(Hz), the unit used by
+the EK80 software [KM], converted with the receive sensitivity derived
+from the transducer gain as described below, and the values in
+dB re 1 W/Hz are printed alongside. When the conversion is a single offset
+(nominal gain), a right-hand axis shows the PSD in dB re 1 W/Hz; when it
+varies with frequency (calibrated gain), there is no second axis. With
+--units watts, the PSD is plotted in dB re 1 W/Hz, and with --units
+relative it is plotted in sample units^2/Hz.
 
 Frequency axis
 --------------
@@ -64,8 +71,8 @@ dominates a PSD of the whole record. By default, the script therefore finds
 where the burst ends in each channel and excludes the earlier samples from
 the PSD and the noise summary values. The option --keep-pulse includes them
 instead. The option --min-sample sets a later first sample if needed; the
-later of the two is used. The EK80 Noise Estimate always excludes the
-burst.
+later of the two is used. This also matches [KM], which states that the
+EK80 software estimates noise from the range after the transmit pulse.
 
 Received electric power (dB re 1 W/Hz)
 ---------------------------------------
@@ -81,22 +88,24 @@ it applies the same scale factor to the Welch PSD of the uncompressed
 sector-mean samples. The result is the PSD, in W/Hz, of the electric power
 delivered to a matched load within the receiver's filter bandwidth.
 Integrating it over frequency recovers the time-domain mean of p computed
-from the uncompressed samples. z_rx is read from the file. z_td is not
-stored in the files examined, so it defaults to 75 ohm, the default used
-by echopype; set it with --z-transducer. With --beam-combine sum, the
+from the uncompressed samples. z_rx is read from the file. If the file
+contains a broadband calibration table for the channel (see below), z_td is
+taken from that table at each frequency; otherwise it is 75 ohm, the
+default used by echopype. --z-transducer sets a constant z_td that
+overrides both. With --beam-combine sum, the
 factor is divided by N_u^2 relative to "mean", because the sum is N_u times
 the mean. With --beam-combine each, every sector is treated as a separate
-receiver with N_u = 1. The option --units relative skips the scaling and
-plots the PSD in sample units^2/Hz.
+receiver with N_u = 1.
 
-Acoustic level (dB re 1 uPa^2/Hz): nominal, not calibrated
------------------------------------------------------------
-The file does not contain a receive sensitivity, so this script derives a
-nominal one from the transducer gain g0 at the nominal frequency f_n. The
-gain is taken from the Transducer configuration XML (echopype variable
-"gain_correction"), using the pulse-duration entry nearest to the
-recorded pulse duration. The derivation is this script's own and is not
-given in [A21]. The single-target power budget in [A21] (Eq. 18) contains
+Acoustic level (dB re 1 uPa/sqrt(Hz))
+-------------------------------------
+A level in dB re 1 uPa/sqrt(Hz) is numerically equal to the same level in
+dB re 1 uPa^2/Hz, because 20*log10 of an amplitude spectral density equals
+10*log10 of the corresponding power spectral density. [KM] states that the
+EK80 software compensates its PSD for the transducer receive sensitivity.
+The file does not contain a receive sensitivity, so this script derives
+one from the transducer gain. The derivation is this script's own and is
+not given in [A21]. The single-target power budget in [A21] (Eq. 18) contains
 the product p_tx * lambda^2 * g^2 / (16*pi^2). That product equals the
 intensity incident on the target, p_tx * g / (4*pi*r^2), multiplied by an
 effective receiving area A = g * lambda^2 / (4*pi). A plane wave with
@@ -105,72 +114,75 @@ P = A * p_a^2 / (rho * c), which gives
 
     p_a^2 [Pa^2/Hz] = P [W/Hz] * 4*pi*rho*c / (g * lambda^2)
 
-The script further assumes that the gain scales as g(f) = g0 * (f/f_n)^2,
-as it would for a transducer of fixed effective area. Under that
-assumption, g * lambda^2 = g0 * (c/f_n)^2 is constant across the band, and
-the conversion reduces to a single offset in dB for each channel; the
-script prints this offset. The sound speed c is the transducer sound speed
-recorded in the file (override with --sound-speed), and the water density
-rho defaults to 1026 kg/m^3 (--rho). This conversion has three
-limitations. First, g0 is a nominal or calibrated value at f_n only.
-Second, the real sensitivity of a broadband transducer varies across its
-band, typically by several dB, and need not follow the (f/f_n)^2 law.
-Third, the result is the on-axis plane-wave pressure that would produce the
-measured power; for a noise field arriving from many directions, the true
-pressure level differs because the beam pattern weights each direction. A
-measured receive sensitivity curve is required for absolute noise levels.
+and multiplying by 10^12 converts Pa^2 to uPa^2.
 
-EK80 Noise Estimate (dB re 1 W)
--------------------------------
-The script also computes a value intended to reproduce the single "Noise
-Estimate" that the EK80 software displays, in dB rel 1 W. [KM] does not
-give its formula; the method below was found by comparing candidate
-calculations with values read from the EK80 software for several passive
-files (see analysis/README.md). For each ping, the script:
-  1. Averages the complex samples over the sectors (Eq. 6 of [A21]). For
-     LFM pings, each sector is first pulse-compressed with the filtered
-     transmit replica, normalised by the squared l2-norm of the replica
-     (Eqs. 3-5); this uses echopype's implementation. CW pings are not
-     pulse-compressed.
-  2. Converts each sample to received power into a matched load with
-     Eq. 12, using the same impedances as for the PSD.
-  3. Averages the power linearly over all samples after the start-of-ping
-     burst plus two replica lengths, so that the compression does not
-     spread the burst into the samples used.
-The displayed value is then the mean, in dB, of the per-ping values over
-the most recent pings, up to 200, which is the default calculation
-interval of the EK80 software. By default the pings up to the end of the
-file are used; --ne-time selects the pings up to a given time, so that the
-result can be compared with the value shown at that point in a playback.
-For CW, this method reproduced the two EK80 values available to within
-0.1 dB. For LFM, it agreed with six EK80 values to within 1.7 dB but not
-exactly; the remaining difference is not explained. The data available
-also cannot establish whether the EK80 averages the per-ping values in
-watts or in dB.
+The gain g comes from one of two sources:
+  * Calibrated gain. If the Transducer configuration XML contains a
+    broadband calibration for the channel (FrequencyPar elements, which
+    echopype stores as "gain" and "impedance_transducer" against
+    "cal_frequency"), the script interpolates the gain g(f) at each
+    frequency and uses lambda(f) = c/f. The conversion then varies across
+    the band. Outside the calibrated band, the gain at the nearest end of
+    the table is used.
+  * Nominal gain. Otherwise, the script uses the gain g0 at the nominal
+    frequency f_n (echopype variable "gain_correction", taking the
+    pulse-duration entry nearest to the recorded pulse duration) and
+    assumes that the gain scales as g(f) = g0 * (f/f_n)^2, as it would for
+    a transducer of fixed effective area. Under that assumption,
+    g * lambda^2 = g0 * (c/f_n)^2 is constant across the band, and the
+    conversion reduces to a single offset in dB, which the script prints.
+The script prints which source it used for each channel. The sound speed c
+is the transducer sound speed recorded in the file (override with
+--sound-speed), and the water density rho defaults to 1026 kg/m^3 (--rho).
+The result is the on-axis plane-wave pressure that would produce the
+measured power. For a noise field arriving from many directions, the true
+pressure level differs because the beam pattern weights each direction.
+
+For the files examined during development, the levels in
+dB re 1 uPa/sqrt(Hz) from this script are about 25 dB below those that the
+EK80 software reports for the ES200-7C, and about 15 dB below for the
+ES70-18CD, although the shapes of the spectra agree. Using the calibrated
+gain changed the levels by only about 1 dB. The cause of the difference has
+not been found, so the absolute levels should not yet be relied on.
 
 Noise summary values
 --------------------
-The three values are modelled on the quantities that [KM] lists for LFM
-pulses, but they are computed here from the Welch PSD:
-  * Mean noise level is the mean of the PSD over the band.
-  * Estimated noise floor is the mean of the quietest 10% of the PSD bins in
-    the band.
-For an LFM pulse, the band is the transmit band recorded in the file. For
-a CW pulse, the recorded start and stop frequencies are equal, so the band
-is instead the nominal bandwidth of the transmitted pulse, from
-f - 1/(2*tau) to f + 1/(2*tau), where f is the transmit frequency and tau
-is the pulse duration.
-  * CW band noise is the mean of the PSD within a band centred on the
-    nominal frequency. [KM] defines this band as the bandwidth of a 512 us
-    pulse but does not give its width; this script uses 1/(512 us), or
-    1953 Hz, which can be changed with --cw-noise-bandwidth.
-All means are taken in linear power and then converted to dB. These values
-are not the same quantities that the EK80 software displays. [KM] states
-that the Noise page shows a Welch PSD in dB re 1 uPa/sqrt(Hz). However,
-the EK80 software used to view the example file displayed a spectrum and a
-single "Noise Estimate" in dB rel 1 W. The analysis in analysis/README.md
-reproduces that spectrum from the pulse-compressed signal using Eqs. 20-23
-of [A21].
+[KM] describes the Noise page of the EK80 software, which must be in
+passive mode to show it. For LFM pulses, the page plots the spectrum of the
+received noise, estimated with Welch's method from the echogram range after
+the transmit pulse, compensated for the transducer receive sensitivity and
+bandwidth, and reported in dB re 1 uPa/sqrt(Hz). [KM] summarises the
+spectrum with three values, which this script computes from its own Welch
+PSD as follows:
+  * Mean noise level: [KM] defines it as "the average value of all data
+    points in the noise plot". The script averages the PSD over the band
+    described below.
+  * Estimated noise floor: [KM] defines it as "a mean level calculated from
+    the quietest 10% of samples in the noise plot". The script averages the
+    quietest 10% of the PSD bins in the band.
+  * CW band noise: [KM] defines it as "the mean noise within the bandwidth
+    of a 512 us pulse around the transducer's nominal frequency". [KM] does
+    not give that bandwidth; the script uses 1/(512 us), or 1953 Hz, which
+    can be changed with --cw-noise-bandwidth.
+For an LFM pulse, the band is the transmit band recorded in the file. For a
+CW pulse, the recorded start and stop frequencies are equal, so the band is
+the nominal bandwidth of the transmitted pulse, from f - 1/(2*tau) to
+f + 1/(2*tau), where f is the transmit frequency and tau is the pulse
+duration. [KM] states that in CW mode the software reports a single noise
+value at the operating frequency; the script reports all three values for
+CW pulses, and they are close to each other because the bands are narrow.
+
+The script takes all means in linear power and then converts them to dB.
+[KM] does not say whether the software averages the plotted values in dB
+or in linear power. Averaging in dB gives a lower value wherever the PSD
+varies across the band, for example around tones; the size of the
+difference depends on the spectrum. [KM] also states that the software
+averages the spectrum over a calculation interval set by the user (200
+pings in the installation examined during development); the script
+averages over all pings in the file. The 2024 version of the EK80
+software, which was used to view the example files, instead displays a
+"Noise Estimate" and a noise spectrum in dB rel 1 W; this script does not
+reproduce those displays.
 
 Other notes
 -----------
@@ -191,7 +203,6 @@ import numpy as np
 import matplotlib.pyplot as plt
 from scipy import signal
 import echopype as ep
-import echopype.calibrate.ek80_complex as ek80_complex
 
 
 # --------------------------------------------------------------------------- #
@@ -367,6 +378,47 @@ def sound_speed(ed):
     return 1500.0
 
 
+def calibration_table(vend, ch):
+    """Return the broadband calibration table of a channel, if the file has one.
+
+    The table comes from the FrequencyPar elements of the Transducer
+    configuration XML, which echopype stores as "gain" and
+    "impedance_transducer" with dimensions (cal_channel_id, cal_frequency).
+    Returns (frequency in Hz, gain in dB, transducer impedance in ohm),
+    sorted by frequency, or None if the channel has no table.
+    """
+    if vend is None or "gain" not in vend or "cal_channel_id" not in vend.dims:
+        return None
+    ids = [str(i) for i in vend["cal_channel_id"].values]
+    if str(ch) not in ids:
+        return None
+    sel = vend.isel(cal_channel_id=ids.index(str(ch)))
+    f = np.asarray(sel["cal_frequency"].values, dtype=float)
+    g = np.asarray(sel["gain"].values, dtype=float)
+    z = (np.asarray(sel["impedance_transducer"].values, dtype=float)
+         if "impedance_transducer" in sel else np.full_like(f, np.nan))
+    ok = np.isfinite(f) & np.isfinite(g)
+    if not ok.any():
+        return None
+    order = np.argsort(f[ok])
+    return f[ok][order], g[ok][order], z[ok][order]
+
+
+def upa_offset_db_calibrated(freq, cal, c, rho):
+    """Return the offset in dB from dB re 1 W/Hz to dB re 1 uPa^2/Hz at freq.
+
+    The conversion is p_a^2 = P * 4*pi*rho*c / (g(f) * lambda(f)^2), with
+    the gain g(f) interpolated from the calibration table `cal` and
+    lambda(f) = c/f. Outside the table, the gain at its nearest end is used.
+    The module docstring explains the derivation.
+    """
+    f_cal, g_cal_db, _ = cal
+    g = 10 ** (np.interp(freq, f_cal, g_cal_db) / 10)
+    lam = c / freq
+    # The final +120 dB converts Pa^2 to uPa^2.
+    return 10 * np.log10(4 * np.pi * rho * c / (g * lam ** 2)) + 120
+
+
 def upa_offset_db(gain_db, f_nominal, c, rho):
     """Return the offset in dB from dB re 1 W/Hz to dB re 1 uPa^2/Hz.
 
@@ -422,95 +474,6 @@ def summary_band(ds, ch):
         f_c = 0.5 * (f_lo + f_hi)
         return f_c - 0.5 / tau, f_c + 0.5 / tau
     return f_lo, f_hi
-
-
-def is_cw_group(ds):
-    """Return True if every ping in a beam group is a CW ping."""
-    types = channel_strings_all(ds, "transmit_type")
-    return bool(types) and types <= {"CW"}
-
-
-def channel_strings_all(ds, name):
-    """Return the set of non-empty string values of a variable, all channels."""
-    if name not in ds:
-        return set()
-    vals = np.asarray(ds[name].values).astype(str).ravel()
-    return set(v for v in vals if v not in ("", "nan"))
-
-
-def compress_group(ds, vend):
-    """Return the pulse-compressed samples of a beam group and the replicas.
-
-    Each sector is correlated with the filtered and decimated transmit
-    replica and normalised by the squared l2-norm of the replica (Eqs. 3-5
-    of [A21]), using echopype's implementation. Returns (pc, replicas),
-    where pc has the same dimensions as the complex samples and replicas
-    maps each channel to its replica. CW groups are not compressed, so pc is
-    None for them, but their replicas are still returned.
-    """
-    coeff = ek80_complex.get_filter_coeff(vend)
-    mode = "CW" if is_cw_group(ds) else "BB"
-    replicas, _ = ek80_complex.get_transmit_signal(
-        ds, coeff, mode, vend["receiver_sampling_frequency"])
-    if mode == "CW":
-        return None, replicas
-    pc = (ek80_complex.compress_pulse(backscatter=get_complex(ds),
-                                      chirp=replicas)
-          / ek80_complex.get_norm_fac(chirp=replicas))
-    return pc, replicas
-
-
-def ek80_noise_estimate(ds, ch, samples, replica, z_rx, z_td,
-                        until=None, max_pings=200):
-    """Return the EK80-style Noise Estimate of one channel in dB re 1 W.
-
-    samples is a DataArray with dimensions (ping_time, beam, range_sample)
-    holding the pulse-compressed samples for LFM, or the recorded samples
-    for CW. For each ping, the samples are averaged over the sectors
-    (Eq. 6 of [A21]) and converted to received power into a matched load
-    (Eq. 12), and the power is averaged linearly over all samples after the
-    start-of-ping burst plus two replica lengths. The result is the mean, in
-    dB, of the per-ping values of the last max_pings pings at or before
-    `until` (a numpy datetime64, or None for the end of the file). Returns
-    (value_db, n_pings), or (None, 0) if no ping has valid samples.
-    """
-    x = samples.sel(channel=ch).transpose("ping_time", "beam", "range_sample")
-    n_u = x.sizes["beam"]
-    k = n_u * (abs(z_rx + z_td) / z_rx) ** 2 / z_td / (2 * np.sqrt(2)) ** 2
-    raw = get_complex(ds).sel(channel=ch).transpose(
-        "ping_time", "beam", "range_sample").values
-    first = pulse_end_sample(raw) + 2 * len(replica)
-    y = x.mean(dim="beam").values[:, first:]
-
-    per_ping = []
-    for t, row in zip(x.ping_time.values, y):
-        if until is not None and t > until:
-            break
-        p = k * np.abs(row) ** 2
-        # Samples are NaN where a ping is shorter than the longest one, and
-        # every sample is NaN at the ping times of other channels that share
-        # this beam group; exact zeros also occur in padding.
-        p = p[np.isfinite(p) & (p > 0)]
-        if p.size:
-            per_ping.append(10 * np.log10(p.mean()))
-    if not per_ping:
-        return None, 0
-    recent = per_ping[-max_pings:]
-    return float(np.mean(recent)), len(recent)
-
-
-def parse_ne_time(text, first_ping):
-    """Convert --ne-time to numpy datetime64.
-
-    The text may be a full ISO 8601 date and time, or a time of day such as
-    21:02:32, which is taken to be on the date of the first ping.
-    """
-    if text is None:
-        return None
-    if "T" in text or "-" in text:
-        return np.datetime64(text)
-    day = str(np.datetime64(first_ping, "D"))
-    return np.datetime64(f"{day}T{text}")
 
 
 def centre_frequency(ds, ch):
@@ -700,12 +663,19 @@ def main():
                     help="How the transducer sectors are combined: the "
                          "complex mean (default), the complex sum, or a "
                          "separate PSD for each sector.")
-    ap.add_argument("--units", choices=["watts", "relative"], default="watts",
-                    help="The PSD units: dB re 1 W/Hz into a matched load "
-                         "(default), or dB re 1 sample unit^2/Hz.")
-    ap.add_argument("--z-transducer", type=float, default=75.0,
-                    help="The transducer impedance in ohm used for W/Hz "
-                         "(default 75, the echopype default).")
+    ap.add_argument("--units", choices=["upa", "watts", "relative"],
+                    default="upa",
+                    help="The units of the PSD and the noise values: dB re "
+                         "1 uPa/sqrt(Hz) with the receive sensitivity "
+                         "derived from the transducer gain, as reported by "
+                         "the EK80 software "
+                         "(default); dB re 1 W/Hz into a matched load; or "
+                         "dB re 1 sample unit^2/Hz.")
+    ap.add_argument("--z-transducer", type=float, default=None,
+                    help="A constant transducer impedance in ohm for W/Hz "
+                         "(default: the impedance in the channel's "
+                         "calibration table, or 75 ohm, the echopype "
+                         "default, if there is no table).")
     ap.add_argument("--sound-speed", type=float, default=None,
                     help="The sound speed in m/s used for the uPa "
                          "conversion (default: the transducer sound speed "
@@ -716,15 +686,6 @@ def main():
     ap.add_argument("--cw-noise-bandwidth", type=float, default=1 / 512e-6,
                     help="The bandwidth in Hz used for 'CW band noise' "
                          "(default 1/(512 us) = 1953 Hz).")
-    ap.add_argument("--ne-time", default=None,
-                    help="Compute the EK80 Noise Estimate from the pings up "
-                         "to this time, given as HH:MM:SS on the date of the "
-                         "file or as a full ISO 8601 time (default: the end "
-                         "of the file).")
-    ap.add_argument("--ne-pings", type=int, default=200,
-                    help="The number of most recent pings averaged for the "
-                         "EK80 Noise Estimate (default 200, the EK80 default "
-                         "calculation interval).")
     ap.add_argument("--keep-pulse", action="store_true",
                     help="Include the burst at the start of each ping in the "
                          "PSD. By default it is detected and excluded.")
@@ -756,10 +717,6 @@ def main():
         except ValueError as e:
             print(f"  skipping group: {e}")
             continue
-        # Pulse-compress LFM groups once, for the EK80 Noise Estimate.
-        pc, replicas = compress_group(ds, vend)
-        ne_samples = cplx_da if pc is None else pc
-        until = parse_ne_time(args.ne_time, ds["ping_time"].values[0])
 
         for ch in ds["channel"].values:
             report_channel(ds, ch)
@@ -799,19 +756,8 @@ def main():
                 print(f"  {ch}: not enough valid samples, skipping")
                 continue
 
-            if args.units == "watts":
-                z_rx = scalar_per_channel(vend, "impedance_transceiver", ch)
-                if not z_rx:
-                    sys.exit(f"{ch}: no transceiver impedance in file; "
-                             "use --units relative")
-                n_sectors = cplx.shape[1] if cplx.ndim == 3 else 1
-                psd = psd * watts_scale(z_rx, args.z_transducer, n_sectors,
-                                        args.beam_combine)
-                print(f"    z_rx = {z_rx:.0f} ohm, z_td = {args.z_transducer:.0f} "
-                      f"ohm, sectors = {n_sectors}")
-
             # Map the frequencies of the decimated signal to absolute
-            # frequency and sort them in increasing order for plotting.
+            # frequency and sort them in increasing order.
             freq = absolute_frequency(freq, fc, fs)
             order = np.argsort(freq)
             freq, psd = freq[order], psd[order]
@@ -820,50 +766,93 @@ def main():
             if args.show_filter and H is None:
                 print(f"    no filter coefficients for {ch}")
 
-            # Compute the nominal offset from dB re 1 W/Hz to
-            # dB re 1 uPa^2/Hz (see the module docstring).
-            offset = None
+            unit = args.units
             f_nom = scalar_per_channel(ds, "frequency_nominal", ch)
-            gain = nominal_gain_db(vend, ds, ch)
-            if args.units == "watts" and gain is not None and f_nom:
-                offset = upa_offset_db(gain, f_nom, c, args.rho)
-                print(f"    nominal sensitivity: gain {gain:.1f} dB at "
-                      f"{f_nom/1e3:g} kHz, c = {c:.1f} m/s, rho = {args.rho:g}"
-                      f" -> dB re 1 uPa^2/Hz = dB re 1 W/Hz + {offset:.1f} dB")
+            cal = calibration_table(vend, ch)
 
-            # Compute the EK80 Noise Estimate (see the module docstring).
-            ne = None
-            z_rx = scalar_per_channel(vend, "impedance_transceiver", ch)
-            if z_rx:
-                ne, n_ne = ek80_noise_estimate(
-                    ds, ch, ne_samples, replicas[ch], z_rx, args.z_transducer,
-                    until=until, max_pings=args.ne_pings)
-                if ne is not None:
-                    method = ("uncompressed" if pc is None
-                              else "pulse-compressed")
-                    when = f" up to {args.ne_time}" if args.ne_time else ""
-                    print(f"    EK80 Noise Estimate   : {ne:7.1f} dB re 1 W "
-                          f"({method}, mean of {n_ne} pings{when})")
+            # Scale the PSD to W/Hz into a matched load (Eq. 12 of [A21]).
+            psd_w = None
+            if unit in ("upa", "watts"):
+                z_rx = scalar_per_channel(vend, "impedance_transceiver", ch)
+                if not z_rx:
+                    sys.exit(f"{ch}: no transceiver impedance in file; "
+                             "use --units relative")
+                if args.z_transducer is not None:
+                    z_td, z_source = args.z_transducer, "--z-transducer"
+                elif cal is not None and np.isfinite(cal[2]).all():
+                    z_td = np.interp(freq, cal[0], cal[2])
+                    z_source = "calibration table"
+                else:
+                    z_td, z_source = 75.0, "echopype default"
+                n_sectors = cplx.shape[1] if cplx.ndim == 3 else 1
+                psd_w = psd * watts_scale(z_rx, z_td, n_sectors,
+                                          args.beam_combine)
+                z_text = (f"{np.min(z_td):.0f}-{np.max(z_td):.0f}"
+                          if np.ndim(z_td) and np.ptp(z_td) > 0
+                          else f"{np.mean(z_td):.0f}")
+                print(f"    z_rx = {z_rx:.0f} ohm, z_td = {z_text} ohm "
+                      f"({z_source}), sectors = {n_sectors}")
 
-            # Compute the three noise summary values. For CW pulses the
-            # band is the nominal bandwidth of the pulse (see summary_band).
+            # Compute the conversion from dB re 1 W/Hz to
+            # dB re 1 uPa/sqrt(Hz) (see the module docstring). It is an
+            # array over frequency for a calibrated gain, or a single value
+            # for the nominal gain.
+            offset, gain_source = None, None
+            if psd_w is not None and cal is not None:
+                offset = upa_offset_db_calibrated(freq, cal, c, args.rho)
+                gain_source = "calibrated gain"
+                print(f"    calibrated gain: {cal[0].size} points, "
+                      f"{cal[0][0]/1e3:g}-{cal[0][-1]/1e3:g} kHz, "
+                      f"{cal[1].min():.2f}-{cal[1].max():.2f} dB; c = {c:.1f} "
+                      f"m/s, rho = {args.rho:g} -> dB re 1 uPa/sqrt(Hz) = "
+                      f"dB re 1 W/Hz + {offset.min():.1f} to "
+                      f"{offset.max():.1f} dB")
+            elif psd_w is not None:
+                gain = nominal_gain_db(vend, ds, ch)
+                if gain is not None and f_nom:
+                    offset = upa_offset_db(gain, f_nom, c, args.rho)
+                    gain_source = "nominal gain"
+                    print(f"    nominal gain: {gain:.1f} dB at {f_nom/1e3:g} "
+                          f"kHz; c = {c:.1f} m/s, rho = {args.rho:g} -> "
+                          f"dB re 1 uPa/sqrt(Hz) = dB re 1 W/Hz "
+                          f"+ {offset:.1f} dB")
+            if unit == "upa" and offset is None:
+                print("    no transducer gain in file; reporting dB re 1 W/Hz")
+                unit = "watts"
+            psd_upa = None if offset is None else psd_w * 10 ** (offset / 10)
+
+            # Compute the three noise summary values in each unit. For CW
+            # pulses the band is the nominal bandwidth of the pulse (see
+            # summary_band). The means are taken in linear power in each
+            # unit, because a conversion that varies with frequency cannot
+            # be applied to the means afterwards.
             band = summary_band(ds, ch)
             stats = {}
             if band is not None:
                 print(f"    summary band         : {band[0]/1e3:.3f}-"
                       f"{band[1]/1e3:.3f} kHz")
-                stats = noise_summary(freq, psd, band[0], band[1], f_nom,
-                                      args.cw_noise_bandwidth)
-            unit = "dB re 1 W/Hz" if args.units == "watts" else "dB re 1 unit^2/Hz"
-            for name, val in stats.items():
-                line = f"    {name:22s}: {10*np.log10(val):7.1f} {unit}"
-                if offset is not None:
-                    line += f"  = {10*np.log10(val) + offset:6.1f} dB re 1 uPa^2/Hz"
-                print(line)
+                for key, spec in (("upa", psd_upa), ("watts", psd_w),
+                                  ("relative", psd)):
+                    if spec is not None:
+                        stats[key] = noise_summary(
+                            freq, spec, band[0], band[1], f_nom,
+                            args.cw_noise_bandwidth)
+            names = {"upa": "dB re 1 uPa/sqrt(Hz)", "watts": "dB re 1 W/Hz",
+                     "relative": "dB re 1 unit^2/Hz"}
+            other = {"upa": "watts", "watts": "upa"}.get(unit)
+            for name in stats.get(unit, {}):
+                v = 10 * np.log10(stats[unit][name])
+                line = f"{v:7.1f} {names[unit]}"
+                if other in stats:
+                    v2 = 10 * np.log10(stats[other][name])
+                    line += f"  ({v2:.1f} {names[other]})"
+                print(f"    {name:22s}: {line}")
 
-            results[str(ch)] = dict(freq=freq, psd=psd, fs=fs, H=H,
+            shown = {"upa": psd_upa, "watts": psd_w, "relative": psd}[unit]
+            results[str(ch)] = dict(freq=freq, psd=shown, fs=fs, H=H,
                                     settings=settings_summary(ds, ch),
-                                    offset=offset, stats=stats, ne=ne)
+                                    offset=offset, gain_source=gain_source,
+                                    stats=stats.get(unit, {}), unit=unit)
 
     if not results:
         sys.exit("No complex data could be processed.")
@@ -876,6 +865,10 @@ def main():
     for ax, (ch, r) in zip(axes, results.items()):
         freq, psd, H, offset = r["freq"], r["psd"], r["H"], r["offset"]
         psd_db = 10 * np.log10(psd + np.finfo(float).tiny)
+        # A second y axis can only show the other unit when the conversion
+        # is a single offset (nominal gain), not when it varies with
+        # frequency (calibrated gain).
+        constant = offset is not None and np.ndim(offset) == 0
         ax.plot(freq / 1e3, psd_db, lw=1, label="PSD")
         if H is not None:
             # Shift the filter response so that it equals the median PSD
@@ -889,26 +882,32 @@ def main():
             ax.legend(fontsize=8)
         ax.set_title(f"{ch}  (fs = {r['fs']/1e3:.2f} kHz)\n{r['settings']}",
                      fontsize=10)
-        if offset is not None:
-            sec = ax.secondary_yaxis(
-                "right", functions=(lambda y, o=offset: y + o,
-                                    lambda y, o=offset: y - o))
-            sec.set_ylabel("dB re 1 $\\mu$Pa$^2$/Hz\n(nominal sensitivity)")
-        if r["stats"] or r["ne"] is not None:
+        upa_label = "dB re 1 $\\mu$Pa/$\\sqrt{\\mathrm{Hz}}$"
+        if r["unit"] == "upa":
+            ax.set_ylabel(f"PSD ({upa_label},\n{r['gain_source']})")
+            if constant:
+                # The right axis shows the same PSD in dB re 1 W/Hz.
+                sec = ax.secondary_yaxis(
+                    "right", functions=(lambda y, o=offset: y - o,
+                                        lambda y, o=offset: y + o))
+                sec.set_ylabel("dB re 1 W/Hz")
+        elif r["unit"] == "watts":
+            ax.set_ylabel("PSD (dB re 1 W/Hz)")
+            if constant:
+                # The right axis shows the same PSD in dB re 1 uPa/sqrt(Hz).
+                sec = ax.secondary_yaxis(
+                    "right", functions=(lambda y, o=offset: y + o,
+                                        lambda y, o=offset: y - o))
+                sec.set_ylabel(f"{upa_label}\n({r['gain_source']})")
+        else:
+            ax.set_ylabel("PSD (dB re 1 unit$^2$/Hz,\nuncalibrated)")
+        if r["stats"]:
             lines = []
-            if r["ne"] is not None:
-                lines.append(f"EK80 Noise Estimate: {r['ne']:.1f} dB re 1 W")
             for name, val in r["stats"].items():
-                v = 10 * np.log10(val)
-                txt = f"{name}: {v:.1f}"
-                if offset is not None:
-                    txt += f" ({v + offset:.1f} $\\mu$Pa$^2$/Hz)"
-                lines.append(txt)
+                lines.append(f"{name}: {10 * np.log10(val):.1f}")
             ax.text(0.01, 0.03, "\n".join(lines), transform=ax.transAxes,
                     fontsize=7, va="bottom", ha="left",
                     bbox=dict(boxstyle="round", fc="white", alpha=0.8, lw=0.5))
-        ax.set_ylabel("PSD (dB re 1 W/Hz)" if args.units == "watts"
-                      else "PSD (dB re 1 unit$^2$/Hz,\nuncalibrated)")
         ax.grid(True, alpha=0.3)
 
     axes[-1].set_xlabel("Frequency (kHz)")
