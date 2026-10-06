@@ -17,15 +17,25 @@ Usage:
 
 References
 ----------
-[A21] Andersen, L. N., Chu, D., Heimvoll, H., Korneliussen, R., Macaulay,
-      G. J., and Ona, E. (2021). "Quantitative processing of broadband data
-      as implemented in a scientific splitbeam echosounder."
-      arXiv:2104.07248.
-[KM]  Kongsberg. Simrad EK80 Reference Manual, 395234/M, Diagnostics dialog
-      box, Noise page.
-      https://www.kongsbergdiscovery.online/ek80/ref/ek80_ref_en_us.pdf
-[KI]  Kongsberg. EK80 interface specification, raw file datagrams.
-      https://www.kongsbergdiscovery.online/ek80/interface_en/default.html
+Copies of these documents are in the docs/ directory. Equation numbers
+refer to the published version of [A24], which differ from those of its
+arXiv preprint (arXiv:2104.07248).
+
+[A24]  Andersen, L. N., Chu, D., Handegard, N. O., Heimvoll, H.,
+       Korneliussen, R., Macaulay, G. J., Ona, E., Patel, R., and
+       Pedersen, G. (2024). "Quantitative processing of broadband data as
+       implemented in a scientific split-beam echosounder." Methods in
+       Ecology and Evolution 15(2), 317-328. doi:10.1111/2041-210X.14261
+[LK16] Lunde, P., and Korneliussen, R. J. (2016). "Power-budget equations
+       and calibration factors for fish abundance estimation using
+       scientific echo sounder and sonar systems." Journal of Marine
+       Science and Engineering 4(3), 43. doi:10.3390/jmse4030043
+[KM]   Kongsberg. Simrad EK80 Reference Manual, 395234/M, Diagnostics
+       dialog box, Noise page.
+       https://www.kongsbergdiscovery.online/ek80/ref/ek80_ref_en_us.pdf
+[KI]   Kongsberg. Simrad EK80 Interface Specifications, 463229/F, raw file
+       datagrams.
+       https://www.kongsbergdiscovery.online/ek80/interface_en/default.html
 
 Output
 ------
@@ -45,7 +55,7 @@ relative it is plotted in sample units^2/Hz.
 
 Frequency axis
 --------------
-[A21] describes the receiver processing as a sequence of stages, each of
+[A24] describes the receiver processing as a sequence of stages, each of
 which applies a complex band-pass filter and then decimates (Eq. 1), giving
 a final sample rate equal to the receiver sample rate divided by the
 product of the decimation factors (Eq. 2). The chain contains no mixing
@@ -76,13 +86,13 @@ EK80 software estimates noise from the range after the transmit pulse.
 
 Received electric power (dB re 1 W/Hz)
 ---------------------------------------
-[A21] defines the received power into a matched receiver load, summed over
-all N_u transducer sectors, as (Eq. 12)
+[A24] defines the received power into a matched receiver load, summed over
+all N_u transducer sectors, as (Eq. 13)
 
     p = N_u * (|y| / (2*sqrt(2)))^2 * (|z_rx + z_td| / z_rx)^2 / z_td
 
-where y is the complex sample averaged over the sectors (Eq. 6), z_rx is
-the transceiver impedance and z_td is the transducer impedance. In [A21],
+where y is the complex sample averaged over the sectors (Eq. 8), z_rx is
+the transceiver impedance and z_td is the transducer impedance. In [A24],
 y is the pulse-compressed signal. This script does not pulse-compress;
 it applies the same scale factor to the Welch PSD of the uncompressed
 sector-mean samples. The result is the PSD, in W/Hz, of the electric power
@@ -105,7 +115,9 @@ dB re 1 uPa^2/Hz, because 20*log10 of an amplitude spectral density equals
 EK80 software compensates its PSD for the transducer receive sensitivity.
 The file does not contain a receive sensitivity, so this script derives
 one from the transducer gain. The derivation is this script's own and is
-not given in [A21]. The single-target power budget in [A21] (Eq. 18) contains
+not given in [A24]. [LK16] (Eqs. 3-4) defines the axial transducer gain as
+g0 = eta * D0, the product of the electroacoustic efficiency and the axial
+directivity factor. The single-target power budget in [A24] (Eq. 19) contains
 the product p_tx * lambda^2 * g^2 / (16*pi^2). That product equals the
 intensity incident on the target, p_tx * g / (4*pi*r^2), multiplied by an
 effective receiving area A = g * lambda^2 / (4*pi). A plane wave with
@@ -188,7 +200,7 @@ Other notes
 -----------
   * Split-beam transducers record one complex sample per sector, usually
     four. By default (--beam-combine mean), the complex samples are averaged
-    over sectors before the PSD is computed, as in Eq. 6 of [A21]. With
+    over sectors before the PSD is computed, as in Eq. 8 of [A24]. With
     --beam-combine each, a PSD is computed for each sector and the PSDs are
     averaged.
   * The channel mode is read from the ChannelMode attribute in the
@@ -243,7 +255,7 @@ def get_complex(ds):
     return ds["backscatter_r"] + 1j * ds["backscatter_i"]
 
 
-def scalar_per_channel(ds, name, ch):
+def retrieve_scalar_per_channel_by_name(ds, name, ch):
     """Return the first finite value of a variable for one channel.
 
     The variable may also have a ping dimension. Returns None if the
@@ -353,7 +365,8 @@ def nominal_gain_db(vend, ds, ch):
     gains = np.asarray(vend["gain_correction"].sel(channel=ch).values, float)
     if "pulse_length" in vend:
         lengths = np.asarray(vend["pulse_length"].sel(channel=ch).values, float)
-        tau = scalar_per_channel(ds, "transmit_duration_nominal", ch)
+        tau = retrieve_scalar_per_channel_by_name(
+            ds, "transmit_duration_nominal", ch)
         ok = np.isfinite(gains) & np.isfinite(lengths)
         if tau is not None and ok.any():
             return float(gains[ok][np.argmin(np.abs(lengths[ok] - tau))])
@@ -440,6 +453,8 @@ def noise_summary(freq, psd, f_lo, f_hi, f_nominal, cw_bandwidth):
     NaN if its band contains no frequency bins. The module docstring explains
     how these values relate to those defined in [KM].
     """
+    # Mean over the band, mean of its quietest 10% of bins, and mean over
+    # the CW band around the nominal frequency.
     band = psd[(freq >= f_lo) & (freq <= f_hi)]
     out = {"Mean noise level": np.nan, "Estimated noise floor": np.nan,
            "CW band noise": np.nan}
@@ -469,7 +484,8 @@ def summary_band(ds, ch):
     if not (f_lo.size and f_hi.size):
         return None
     f_lo, f_hi = f_lo.min(), f_hi.max()
-    tau = scalar_per_channel(ds, "transmit_duration_nominal", ch)
+    tau = retrieve_scalar_per_channel_by_name(
+        ds, "transmit_duration_nominal", ch)
     if tau and f_hi - f_lo < 1.0 / tau:
         f_c = 0.5 * (f_lo + f_hi)
         return f_c - 0.5 / tau, f_c + 0.5 / tau
@@ -482,11 +498,12 @@ def centre_frequency(ds, ch):
     The centre is the midpoint of the transmit start and stop frequencies.
     If those are missing, the nominal frequency is returned instead.
     """
-    f0 = scalar_per_channel(ds, "transmit_frequency_start", ch)
-    f1 = scalar_per_channel(ds, "transmit_frequency_stop", ch)
+    f0 = retrieve_scalar_per_channel_by_name(
+        ds, "transmit_frequency_start", ch)
+    f1 = retrieve_scalar_per_channel_by_name(ds, "transmit_frequency_stop", ch)
     if f0 is not None and f1 is not None:
         return 0.5 * (f0 + f1)
-    return scalar_per_channel(ds, "frequency_nominal", ch)
+    return retrieve_scalar_per_channel_by_name(ds, "frequency_nominal", ch)
 
 
 def absolute_frequency(f_bb, fc, fs):
@@ -510,12 +527,15 @@ def pulse_end_sample(cplx, threshold_db=10.0, smooth=16):
     It returns that index plus `smooth` samples as a margin, or 0 if the
     power never falls below the threshold.
     """
+    # Average the power over pings and sectors, giving one value per sample.
     p = np.abs(cplx) ** 2
     p = p.reshape(-1, p.shape[-1])
     # Drop the trailing samples that are NaN padding in every ping, so that
     # they do not pull the median towards zero.
     p = p[:, np.any(np.isfinite(p), axis=0)]
     p = np.nanmean(p, axis=0)
+    # Smooth the power, take the median as the noise level, and find the
+    # first sample after the peak that is within threshold_db of it.
     p = np.convolve(p, np.ones(smooth) / smooth, mode="same")
     floor = np.median(p)
     peak = int(np.argmax(p))
@@ -529,7 +549,7 @@ def filter_response(vend, ch, f_abs):
     The response is evaluated at the absolute frequencies f_abs. The first
     (WBT) filter operates at the receiver sample rate, and the second (PC)
     filter operates at that rate divided by the first decimation factor, as
-    in Eq. 1 of [A21]. The frequency response of a discrete-time filter is
+    in Eq. 1 of [A24]. The frequency response of a discrete-time filter is
     periodic in its sample rate, so evaluating it at an absolute frequency
     gives the response that the aliased signal component experiences.
     Returns None if the file does not contain the coefficients.
@@ -538,11 +558,14 @@ def filter_response(vend, ch, f_abs):
               "WBT_filter_r", "WBT_filter_i", "PC_filter_r", "PC_filter_i"]
     if vend is None or any(k not in vend for k in needed):
         return None
-    fs_rx = scalar_per_channel(vend, "receiver_sampling_frequency", ch)
-    d1 = scalar_per_channel(vend, "WBT_decimation", ch)
+    fs_rx = retrieve_scalar_per_channel_by_name(
+        vend, "receiver_sampling_frequency", ch)
+    d1 = retrieve_scalar_per_channel_by_name(vend, "WBT_decimation", ch)
     if not fs_rx or not d1:
         return None
 
+    # Multiply the power responses of the two stages, each evaluated at its
+    # own sample rate.
     H = np.ones_like(f_abs)
     for stage, fs_stage in (("WBT", fs_rx), ("PC", fs_rx / d1)):
         h = (vend[f"{stage}_filter_r"].sel(channel=ch).values
@@ -582,7 +605,7 @@ def watts_scale(z_rx, z_td, n_sectors, beam_combine):
     """Return the factor that converts the PSD to W/Hz into a matched load.
 
     For "mean", the factor is N_u * (1/(2*sqrt(2)))^2 *
-    (|z_rx + z_td| / z_rx)^2 / z_td, from Eq. 12 of [A21]. For "sum", it is
+    (|z_rx + z_td| / z_rx)^2 / z_td, from Eq. 13 of [A24]. For "sum", it is
     divided by N_u^2, because the sum of the sectors is N_u times their mean.
     For "each", every sector is treated as a separate receiver with N_u = 1.
     """
@@ -617,6 +640,7 @@ def channel_psd(cplx, fs, nperseg, noverlap, window,
         if ping.shape[1] < 8:
             continue
 
+        # Combine the sectors as requested.
         if beam_combine == "mean":
             sigs = [ping.mean(axis=0)]
         elif beam_combine == "sum":
@@ -633,6 +657,7 @@ def channel_psd(cplx, fs, nperseg, noverlap, window,
                 continue
             psds.append(p)
 
+    # Average the PSDs over pings (and sectors, for "each").
     if not psds:
         return None, None
     return freq, np.mean(psds, axis=0)
@@ -703,6 +728,8 @@ def main():
                     help="Do not open a plot window.")
     args = ap.parse_args()
 
+    # Step 1: Read the .raw file with echopype. The Vendor_specific group
+    # holds the filter coefficients, impedances and gains used below.
     print(f"Reading {args.rawfile} ...")
     ed = ep.open_raw(args.rawfile, sonar_model="EK80")
 
@@ -711,6 +738,7 @@ def main():
     # Maps each channel name to the values needed for its plot.
     results = {}
 
+    # Step 2: Process each beam group and take its complex samples.
     for ds in iter_beam_groups(ed):
         try:
             cplx_da = get_complex(ds)
@@ -719,6 +747,7 @@ def main():
             continue
 
         for ch in ds["channel"].values:
+            # Step 3: Print the channel's settings and select its samples.
             report_channel(ds, ch)
             da = cplx_da.sel(channel=ch)
 
@@ -730,7 +759,9 @@ def main():
             order.append("range_sample")
             da = da.transpose(*order)
 
-            dt = scalar_per_channel(ds, "sample_interval", ch)
+            # Step 4: Find the sample rate of the decimated signal and the
+            # centre of the window used to undo the decimation aliasing.
+            dt = retrieve_scalar_per_channel_by_name(ds, "sample_interval", ch)
             if dt is None or dt <= 0:
                 print(f"  {ch}: no sample_interval, skipping")
                 continue
@@ -740,6 +771,8 @@ def main():
             print(f"    alias window fc (sweep midpoint) = {fc/1e3:.1f} kHz, "
                   f"data shape (ping, beam, sample) = {da.shape}")
 
+            # Step 5: Exclude the start-of-ping burst, unless --keep-pulse
+            # is given, so that the PSD contains only noise.
             cplx = da.values
             min_sample = args.min_sample
             if not args.keep_pulse:
@@ -748,6 +781,9 @@ def main():
                       f"({end / fs * 1e3:.2f} ms); earlier samples excluded")
                 min_sample = max(min_sample, end)
 
+            # Step 6: Combine the sectors (Eq. 8 of [A24] by default) and
+            # compute the Welch PSD of each ping, averaged over pings, in
+            # sample units^2/Hz.
             freq, psd = channel_psd(
                 cplx, fs, args.nperseg, args.noverlap, args.window,
                 min_sample, args.max_sample, args.beam_combine,
@@ -756,24 +792,33 @@ def main():
                 print(f"  {ch}: not enough valid samples, skipping")
                 continue
 
-            # Map the frequencies of the decimated signal to absolute
-            # frequency and sort them in increasing order.
+            # Step 7: Map the frequencies of the decimated signal to
+            # absolute frequency (Eqs. 1-2 of [A24]) and sort them in
+            # increasing order.
             freq = absolute_frequency(freq, fc, fs)
             order = np.argsort(freq)
             freq, psd = freq[order], psd[order]
 
+            # Step 8: Optionally compute the response of the receiver's two
+            # filter stages for the overlay.
             H = filter_response(vend, ch, freq) if args.show_filter else None
             if args.show_filter and H is None:
                 print(f"    no filter coefficients for {ch}")
 
+            # Step 9: Look up the nominal frequency and the channel's
+            # broadband calibration table, if the file has one.
             unit = args.units
-            f_nom = scalar_per_channel(ds, "frequency_nominal", ch)
+            f_nom = retrieve_scalar_per_channel_by_name(
+                ds, "frequency_nominal", ch)
             cal = calibration_table(vend, ch)
 
-            # Scale the PSD to W/Hz into a matched load (Eq. 12 of [A21]).
+            # Step 10: Scale the PSD to W/Hz into a matched load (Eq. 13 of
+            # [A24]). The transducer impedance comes from --z-transducer,
+            # the calibration table or the 75 ohm default, in that order.
             psd_w = None
             if unit in ("upa", "watts"):
-                z_rx = scalar_per_channel(vend, "impedance_transceiver", ch)
+                z_rx = retrieve_scalar_per_channel_by_name(
+                    vend, "impedance_transceiver", ch)
                 if not z_rx:
                     sys.exit(f"{ch}: no transceiver impedance in file; "
                              "use --units relative")
@@ -793,10 +838,11 @@ def main():
                 print(f"    z_rx = {z_rx:.0f} ohm, z_td = {z_text} ohm "
                       f"({z_source}), sectors = {n_sectors}")
 
-            # Compute the conversion from dB re 1 W/Hz to
-            # dB re 1 uPa/sqrt(Hz) (see the module docstring). It is an
-            # array over frequency for a calibrated gain, or a single value
-            # for the nominal gain.
+            # Step 11: Compute the conversion from dB re 1 W/Hz to
+            # dB re 1 uPa/sqrt(Hz) (see the module docstring), using the
+            # calibrated gain g(f) if available and the nominal gain
+            # otherwise. It is an array over frequency for a calibrated
+            # gain, or a single value for the nominal gain.
             offset, gain_source = None, None
             if psd_w is not None and cal is not None:
                 offset = upa_offset_db_calibrated(freq, cal, c, args.rho)
@@ -819,9 +865,12 @@ def main():
             if unit == "upa" and offset is None:
                 print("    no transducer gain in file; reporting dB re 1 W/Hz")
                 unit = "watts"
+            # Step 12: Convert the PSD to uPa^2/Hz, which in dB equals
+            # dB re 1 uPa/sqrt(Hz).
             psd_upa = None if offset is None else psd_w * 10 ** (offset / 10)
 
-            # Compute the three noise summary values in each unit. For CW
+            # Step 13: Compute the three noise summary values in each unit
+            # and print them in the selected unit. For CW
             # pulses the band is the nominal bandwidth of the pulse (see
             # summary_band). The means are taken in linear power in each
             # unit, because a conversion that varies with frequency cannot
@@ -848,6 +897,7 @@ def main():
                     line += f"  ({v2:.1f} {names[other]})"
                 print(f"    {name:22s}: {line}")
 
+            # Step 14: Keep the PSD in the selected unit for plotting.
             shown = {"upa": psd_upa, "watts": psd_w, "relative": psd}[unit]
             results[str(ch)] = dict(freq=freq, psd=shown, fs=fs, H=H,
                                     settings=settings_summary(ds, ch),
@@ -858,7 +908,9 @@ def main():
         sys.exit("No complex data could be processed.")
 
     # ------------------------------------------------------------------ plot
-    # Plot one axis per channel, stacked vertically.
+    # Step 15: Plot one axis per channel, stacked vertically, with the
+    # optional filter overlay, a second axis where the conversion is a
+    # single offset, and the three noise values in a box.
     n = len(results)
     fig, axes = plt.subplots(n, 1, figsize=(10, 3.5 * n), squeeze=False)
     axes = axes[:, 0]
@@ -914,6 +966,7 @@ def main():
     fig.suptitle(f"Welch PSD of EK80 complex samples\n{args.rawfile}")
     fig.tight_layout()
 
+    # Step 16: Save the figure and show it.
     if args.out:
         fig.savefig(args.out, dpi=150)
         print(f"Saved {args.out}")
