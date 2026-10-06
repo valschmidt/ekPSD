@@ -12,6 +12,7 @@ Usage:
     ek80-psd file.raw
     ek80-psd file.raw --show-filter --out psd.png
     ek80-psd file.raw --keep-pulse
+    ek80-psd file.raw --ek80-display
     ek80-psd file.raw --nperseg 512 --min-sample 500 --max-sample 20000
     ek80-psd file.raw --units watts
 
@@ -150,12 +151,10 @@ The result is the on-axis plane-wave pressure that would produce the
 measured power. For a noise field arriving from many directions, the true
 pressure level differs because the beam pattern weights each direction.
 
-For the files examined during development, the levels in
-dB re 1 uPa/sqrt(Hz) from this script are about 25 dB below those that the
-EK80 software reports for the ES200-7C, and about 15 dB below for the
-ES70-18CD, although the shapes of the spectra agree. Using the calibrated
-gain changed the levels by only about 1 dB. The cause of the difference has
-not been found, so the absolute levels should not yet be relied on.
+The levels from this script are per hertz. The Noise page of the current
+EK80 software reports levels that are per frequency bin, even though it
+labels them dB re 1 uPa/sqrt(Hz); see "Matching the EK80 Noise page"
+below.
 
 Noise summary values
 --------------------
@@ -165,17 +164,19 @@ received noise, estimated with Welch's method from the echogram range after
 the transmit pulse, compensated for the transducer receive sensitivity and
 bandwidth, and reported in dB re 1 uPa/sqrt(Hz). [KM] summarises the
 spectrum with three values, which this script computes from its own Welch
-PSD as follows:
+PSD as follows by default:
   * Mean noise level: [KM] defines it as "the average value of all data
     points in the noise plot". The script averages the PSD over the band
-    described below.
+    described below. (With --ek80-display it averages over the whole
+    spectrum instead; see "Matching the EK80 Noise page".)
   * Estimated noise floor: [KM] defines it as "a mean level calculated from
     the quietest 10% of samples in the noise plot". The script averages the
     quietest 10% of the PSD bins in the band.
   * CW band noise: [KM] defines it as "the mean noise within the bandwidth
     of a 512 us pulse around the transducer's nominal frequency". [KM] does
     not give that bandwidth; the script uses 1/(512 us), or 1953 Hz, which
-    can be changed with --cw-noise-bandwidth.
+    can be changed with --cw-noise-bandwidth. The comparison described in
+    "Matching the EK80 Noise page" confirmed this bandwidth.
 For an LFM pulse, the band is the transmit band recorded in the file. For a
 CW pulse, the recorded start and stop frequencies are equal, so the band is
 the nominal bandwidth of the transmitted pulse, from f - 1/(2*tau) to
@@ -195,6 +196,57 @@ averages over all pings in the file. The 2024 version of the EK80
 software, which was used to view the example files, instead displays a
 "Noise Estimate" and a noise spectrum in dB rel 1 W; this script does not
 reproduce those displays.
+
+Matching the EK80 Noise page (--ek80-display)
+---------------------------------------------
+The noise spectra of the current EK80 software were obtained exactly through
+its REST noise-spectrum subscription [KI] (NoiseDatagram in the software's
+sounder.proto) for seven pings of each channel of a passive-mode file, and
+compared with this script for the same pings and the same 10 to 160 m range
+window (analysis/ek80_rest_noise.py and analysis/compare_rest.py). The
+comparison showed the following:
+  * Each spectrum has 1000 points spread evenly over one sample-rate width,
+    centred on the transmit band, the same alias window that this script
+    uses. Each point therefore represents a bin of width fs/1000.
+  * The levels are power per bin of width fs/1000, not power per hertz. Adding
+    10*log10(fs/1000) to this script's per-hertz levels reproduced the ES70-18CD
+    spectrum, which uses the nominal gain, to within 0.1 dB, with no tilt
+    across the band. For the ES200-7C, which uses a calibration table, a
+    residual of +1.45 dB (software minus script) remained, rising by about
+    1.6 dB across the band.
+  * Mean noise level is the linear mean over all 1000 points, including the
+    points outside the transmit band. Estimated noise floor is the mean of
+    the quietest 10% of the points within the transmit band. CW band noise is
+    the linear mean over +-976.6 Hz, that is 1/(512 us), around the nominal
+    frequency. Computed in these ways from the software's own spectrum, all
+    three reproduced the values that the software reported to within 0.1 dB.
+  * The software combines the four sectors by averaging their power
+    spectra, not by averaging their complex samples. With the complex mean
+    of Eq. 8 of [A24], the ES70-18CD differed by up to 6 dB between 66 and
+    73 kHz, where the noise was partly correlated between sectors; with the
+    mean of the sector power spectra (--beam-combine each), the difference
+    was the same across the whole band (+0.8 dB, spread 1.4 dB). For noise
+    that is uncorrelated between sectors, the two methods give the same
+    level.
+  * The software converts to pressure with the nominal gain, scaled as
+    (f/f_n)^2, even for a channel that has a calibration table. For the
+    ES200-7C, using the calibration table left a difference that varied by
+    0.9 dB across the band, following the shape of the calibrated gain;
+    using the nominal gain made it constant to within 0.3 dB.
+  * The software computes each spectrum from a single ping.
+With all of these conventions applied, the software's levels were higher
+than the script's by a constant +2.7 dB for the ES200-7C and +0.8 dB for
+the ES70-18CD. The cause of these remaining differences has not been
+found.
+The option --ek80-display applies these conventions: it uses Welch segments
+of 1000 samples (unless --nperseg is given), so that the frequency
+resolution is fs/1000; it averages the power spectra of the sectors (unless
+--beam-combine is given); it uses the nominal gain even when a calibration
+table is present; it reports the PSD and the noise values as power per bin
+of width fs/1000; and it takes the Mean noise level over the whole
+spectrum. It still averages over all pings in the file rather than showing
+a single ping. These levels are not spectral densities and depend on the
+sample rate, so they are useful only for comparison with the EK80 software.
 
 Other notes
 -----------
@@ -307,6 +359,10 @@ def report_channel(ds, ch):
     print(f"    centre frequency : {span(f_nom)} (nominal)")
     print(f"    settings         : {settings_summary(ds, ch)}")
 
+
+# Number of points in a noise spectrum of the EK80 Noise page, spread over
+# one sample-rate width (see "Matching the EK80 Noise page").
+EK80_POINTS = 1000
 
 # Meaning of the ChannelMode attribute, as defined on the Initial Parameter
 # XML datagram page of the EK80 interface specification [KI].
@@ -444,11 +500,13 @@ def upa_offset_db(gain_db, f_nominal, c, rho):
     return 10 * np.log10(4 * np.pi * rho * c / g_lambda2) + 120
 
 
-def noise_summary(freq, psd, f_lo, f_hi, f_nominal, cw_bandwidth):
+def noise_summary(freq, psd, f_lo, f_hi, f_nominal, cw_bandwidth,
+                  mean_over_all=False):
     """Return the three noise summary values as linear PSD values.
 
     "Mean noise level" and "Estimated noise floor" are computed over the
-    frequency band [f_lo, f_hi]. "CW band noise" is computed over a band of
+    frequency band [f_lo, f_hi]; with mean_over_all, "Mean noise level" is
+    instead the mean over all frequencies, as on the EK80 Noise page. "CW band noise" is computed over a band of
     width cw_bandwidth centred on f_nominal. All means are linear. A value is
     NaN if its band contains no frequency bins. The module docstring explains
     how these values relate to those defined in [KM].
@@ -459,7 +517,7 @@ def noise_summary(freq, psd, f_lo, f_hi, f_nominal, cw_bandwidth):
     out = {"Mean noise level": np.nan, "Estimated noise floor": np.nan,
            "CW band noise": np.nan}
     if band.size:
-        out["Mean noise level"] = band.mean()
+        out["Mean noise level"] = psd.mean() if mean_over_all else band.mean()
         quiet = np.sort(band)[:max(1, int(round(0.1 * band.size)))]
         out["Estimated noise floor"] = quiet.mean()
     if f_nominal:
@@ -670,8 +728,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("rawfile", help="The Simrad EK80 .raw file to read.")
-    ap.add_argument("--nperseg", type=int, default=256,
-                    help="The Welch segment length in samples (default 256).")
+    ap.add_argument("--nperseg", type=int, default=None,
+                    help="The Welch segment length in samples (default 256, "
+                         "or 1000 with --ek80-display).")
     ap.add_argument("--noverlap", type=int, default=None,
                     help="The Welch segment overlap in samples (default "
                          "nperseg/2).")
@@ -684,10 +743,11 @@ def main():
                     help="The range sample after the last one to include "
                          "(default: all samples).")
     ap.add_argument("--beam-combine", choices=["mean", "sum", "each"],
-                    default="mean",
+                    default=None,
                     help="How the transducer sectors are combined: the "
                          "complex mean (default), the complex sum, or a "
-                         "separate PSD for each sector.")
+                         "separate PSD for each sector, averaged (default "
+                         "with --ek80-display).")
     ap.add_argument("--units", choices=["upa", "watts", "relative"],
                     default="upa",
                     help="The units of the PSD and the noise values: dB re "
@@ -711,6 +771,12 @@ def main():
     ap.add_argument("--cw-noise-bandwidth", type=float, default=1 / 512e-6,
                     help="The bandwidth in Hz used for 'CW band noise' "
                          "(default 1/(512 us) = 1953 Hz).")
+    ap.add_argument("--ek80-display", action="store_true",
+                    help="Report the PSD and the noise values with the "
+                         "conventions of the EK80 Noise page: power per bin "
+                         "of width fs/1000, 1000-sample Welch segments, the "
+                         "mean of the sector power spectra, and the Mean "
+                         "noise level over the whole spectrum.")
     ap.add_argument("--keep-pulse", action="store_true",
                     help="Include the burst at the start of each ping in the "
                          "PSD. By default it is detected and excluded.")
@@ -727,6 +793,10 @@ def main():
     ap.add_argument("--no-show", action="store_true",
                     help="Do not open a plot window.")
     args = ap.parse_args()
+    if args.nperseg is None:
+        args.nperseg = EK80_POINTS if args.ek80_display else 256
+    if args.beam_combine is None:
+        args.beam_combine = "each" if args.ek80_display else "mean"
 
     # Step 1: Read the .raw file with echopype. The Vendor_specific group
     # holds the filter coefficients, impedances and gains used below.
@@ -844,7 +914,10 @@ def main():
             # otherwise. It is an array over frequency for a calibrated
             # gain, or a single value for the nominal gain.
             offset, gain_source = None, None
-            if psd_w is not None and cal is not None:
+            # The EK80 Noise page uses the nominal gain even when a
+            # calibration table is present (see "Matching the EK80 Noise
+            # page"), so --ek80-display does the same.
+            if psd_w is not None and cal is not None and not args.ek80_display:
                 offset = upa_offset_db_calibrated(freq, cal, c, args.rho)
                 gain_source = "calibrated gain"
                 print(f"    calibrated gain: {cal[0].size} points, "
@@ -869,6 +942,16 @@ def main():
             # dB re 1 uPa/sqrt(Hz).
             psd_upa = None if offset is None else psd_w * 10 ** (offset / 10)
 
+            # With --ek80-display, convert every PSD from per hertz to per
+            # bin of width fs/1000, as the EK80 Noise page reports it.
+            if args.ek80_display:
+                bin_width = fs / EK80_POINTS
+                psd = psd * bin_width
+                psd_w = None if psd_w is None else psd_w * bin_width
+                psd_upa = None if psd_upa is None else psd_upa * bin_width
+                print(f"    EK80 display: levels per {bin_width:.2f} Hz bin "
+                      f"(+{10*np.log10(bin_width):.2f} dB)")
+
             # Step 13: Compute the three noise summary values in each unit
             # and print them in the selected unit. For CW
             # pulses the band is the nominal bandwidth of the pulse (see
@@ -885,9 +968,16 @@ def main():
                     if spec is not None:
                         stats[key] = noise_summary(
                             freq, spec, band[0], band[1], f_nom,
-                            args.cw_noise_bandwidth)
-            names = {"upa": "dB re 1 uPa/sqrt(Hz)", "watts": "dB re 1 W/Hz",
-                     "relative": "dB re 1 unit^2/Hz"}
+                            args.cw_noise_bandwidth,
+                            mean_over_all=args.ek80_display)
+            if args.ek80_display:
+                bw = f"{fs / EK80_POINTS:.4g} Hz bin"
+                names = {"upa": f"dB re 1 uPa^2 per {bw}",
+                         "watts": f"dB re 1 W per {bw}",
+                         "relative": f"dB re 1 unit^2 per {bw}"}
+            else:
+                names = {"upa": "dB re 1 uPa/sqrt(Hz)", "watts": "dB re 1 W/Hz",
+                         "relative": "dB re 1 unit^2/Hz"}
             other = {"upa": "watts", "watts": "upa"}.get(unit)
             for name in stats.get(unit, {}):
                 v = 10 * np.log10(stats[unit][name])
@@ -902,7 +992,9 @@ def main():
             results[str(ch)] = dict(freq=freq, psd=shown, fs=fs, H=H,
                                     settings=settings_summary(ds, ch),
                                     offset=offset, gain_source=gain_source,
-                                    stats=stats.get(unit, {}), unit=unit)
+                                    stats=stats.get(unit, {}), unit=unit,
+                                    bin_width=(fs / EK80_POINTS
+                                               if args.ek80_display else None))
 
     if not results:
         sys.exit("No complex data could be processed.")
@@ -935,6 +1027,11 @@ def main():
         ax.set_title(f"{ch}  (fs = {r['fs']/1e3:.2f} kHz)\n{r['settings']}",
                      fontsize=10)
         upa_label = "dB re 1 $\\mu$Pa/$\\sqrt{\\mathrm{Hz}}$"
+        w_label = "dB re 1 W/Hz"
+        if r["bin_width"]:
+            # EK80 Noise page convention: power per bin of width fs/1000.
+            upa_label = f"dB re 1 $\\mu$Pa$^2$ per {r['bin_width']:.4g} Hz bin"
+            w_label = f"dB re 1 W per {r['bin_width']:.4g} Hz bin"
         if r["unit"] == "upa":
             ax.set_ylabel(f"PSD ({upa_label},\n{r['gain_source']})")
             if constant:
@@ -942,9 +1039,9 @@ def main():
                 sec = ax.secondary_yaxis(
                     "right", functions=(lambda y, o=offset: y - o,
                                         lambda y, o=offset: y + o))
-                sec.set_ylabel("dB re 1 W/Hz")
+                sec.set_ylabel(w_label)
         elif r["unit"] == "watts":
-            ax.set_ylabel("PSD (dB re 1 W/Hz)")
+            ax.set_ylabel(f"PSD ({w_label})")
             if constant:
                 # The right axis shows the same PSD in dB re 1 uPa/sqrt(Hz).
                 sec = ax.secondary_yaxis(
@@ -963,7 +1060,9 @@ def main():
         ax.grid(True, alpha=0.3)
 
     axes[-1].set_xlabel("Frequency (kHz)")
-    fig.suptitle(f"Welch PSD of EK80 complex samples\n{args.rawfile}")
+    title = ("Welch PSD of EK80 complex samples, EK80 Noise page convention"
+             if args.ek80_display else "Welch PSD of EK80 complex samples")
+    fig.suptitle(f"{title}\n{args.rawfile}")
     fig.tight_layout()
 
     # Step 16: Save the figure and show it.
