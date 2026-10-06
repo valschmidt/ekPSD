@@ -35,14 +35,16 @@ NoiseDatagram, defined in `sounder.proto`, which is copied from
 | `ek80_rest_noise.py` | This script creates a noise-spectrum subscription for each channel, a ZeroMQ communication endpoint and the links between them, receives the NoiseDatagram messages, saves them to a JSON-lines file, and deletes the subscriptions and the endpoint when it ends. It needs the EK80 software in Replay or Normal mode, with Enable Web Api, Remote Control and Data Subscription set to Client PC on LAN on the Web API Configuration page of the Installation dialog box, and the playback running when the subscriptions are created. |
 | `ek80proto/` | `sounder.proto` converted to UTF-8 and `sounder_pb2.py` generated from it with `protoc --python_out=. sounder.proto`. |
 | `rest_noise_DRIX08-D20240628-T011251.jsonl` | The datagrams received for seven pings of each channel of `DRIX08-D20240628-T011251.raw` (ES200-7C and ES70-18CD, passive, LFM 4.096 ms), with a range window of 10 to 160 m. |
-| `compare_rest.py`, `rest_compare.png` | This script compares the received spectra with `ek80_psd` for the same pings and range window, and plots, for each channel, the script's per-hertz PSD, the software's spectrum, and the script's PSD with the conventions of the Noise page applied. |
+| `compare_rest.py`, `rest_compare.png` | This script compares the received spectra with `ek80_psd` for the same pings and the same samples, and plots three spectra for each channel: the software's spectrum; the script's PSD per hertz, L_Hz, computed with the software's processing as far as it is known (1000-sample Hann segments, the mean of the sector power spectra and the nominal gain); and the same PSD converted to power per spectral point, L_EK80 = L_Hz + 10*log10(fs/1000), where fs/1000 is the spacing of the software's 1000 spectral points. The two script curves differ only by that correction. |
 
 The comparison showed that the Noise page differs from a per-hertz PSD in
 four ways, all of which `ek80_psd.py --ek80-display` now applies:
 
-1. Each spectrum has 1000 points over one sample-rate width, and its levels
-   are power per bin of width fs/1000, not per hertz, although the page
-   labels them dB re 1 uPa/sqrt(Hz). This accounts for differences of
+1. Each spectrum has 1000 points over one sample-rate width, so the points
+   are Delta_f = fs/1000 apart, and its levels are power per spectral point
+   (dB re 1 uPa), not power per hertz, although the page labels them
+   dB re 1 uPa/sqrt(Hz). The levels equal the per-hertz levels plus
+   10*log10(fs/1000), which accounts for differences of
    +24.0 dB (ES200-7C, fs = 250 kHz) and +16.7 dB (ES70-18CD,
    fs = 46.875 kHz), which is why the offsets seen in screenshots depended
    on the transducer.

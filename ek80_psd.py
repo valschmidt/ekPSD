@@ -110,9 +110,12 @@ receiver with N_u = 1.
 
 Acoustic level (dB re 1 uPa/sqrt(Hz))
 -------------------------------------
-A level in dB re 1 uPa/sqrt(Hz) is numerically equal to the same level in
-dB re 1 uPa^2/Hz, because 20*log10 of an amplitude spectral density equals
-10*log10 of the corresponding power spectral density. [KM] states that the
+This script writes levels with the traditional references: dB re
+1 uPa/sqrt(Hz) for a spectral density and dB re 1 uPa for a power per
+spectral point. The quantity computed is the mean-square pressure (per hertz,
+or per point), and 10*log10(p^2 / p_ref^2) = 20*log10(p / p_ref), so these
+levels are numerically equal to the same levels written with the mean-square
+references dB re 1 uPa^2/Hz and dB re 1 uPa^2. [KM] states that the
 EK80 software compensates its PSD for the transducer receive sensitivity.
 The file does not contain a receive sensitivity, so this script derives
 one from the transducer gain. The derivation is this script's own and is
@@ -207,11 +210,20 @@ window (analysis/ek80_rest_noise.py and analysis/compare_rest.py). The
 comparison showed the following:
   * Each spectrum has 1000 points spread evenly over one sample-rate width,
     centred on the transmit band, the same alias window that this script
-    uses. Each point therefore represents a bin of width fs/1000.
-  * The levels are power per bin of width fs/1000, not power per hertz. Adding
-    10*log10(fs/1000) to this script's per-hertz levels reproduced the ES70-18CD
-    spectrum, which uses the nominal gain, to within 0.1 dB, with no tilt
-    across the band. For the ES200-7C, which uses a calibration table, a
+    uses. The points are therefore Delta_f = fs/1000 apart, which is the bin
+    spacing of a 1000-point FFT. Delta_f is neither the bandwidth of a point
+    (with a Hann window, each FFT point responds to an equivalent noise
+    bandwidth of 1.5 * Delta_f) nor the total bandwidth (fs).
+  * The levels are power per spectral point, not power per hertz: they
+    equal this script's per-hertz levels L_Hz plus 10*log10(Delta_f),
+
+        L_EK80 = L_Hz + 10*log10(fs / 1000),
+
+    which is a power spectrum whose points add up to the total mean power
+    (the normalisation |X_k|^2 / N^2 of an unwindowed N-point FFT). The
+    software nevertheless labels them dB re 1 uPa/sqrt(Hz). This correction
+    reproduced the ES70-18CD spectrum, which uses the nominal gain, to
+    within 0.1 dB, with no tilt across the band. For the ES200-7C, which uses a calibration table, a
     residual of +1.45 dB (software minus script) remained, rising by about
     1.6 dB across the band.
   * Mean noise level is the linear mean over all 1000 points, including the
@@ -242,11 +254,12 @@ The option --ek80-display applies these conventions: it uses Welch segments
 of 1000 samples (unless --nperseg is given), so that the frequency
 resolution is fs/1000; it averages the power spectra of the sectors (unless
 --beam-combine is given); it uses the nominal gain even when a calibration
-table is present; it reports the PSD and the noise values as power per bin
-of width fs/1000; and it takes the Mean noise level over the whole
-spectrum. It still averages over all pings in the file rather than showing
-a single ping. These levels are not spectral densities and depend on the
-sample rate, so they are useful only for comparison with the EK80 software.
+table is present; it reports the spectrum and the noise values as power per
+spectral point, L_Hz + 10*log10(fs/1000), in dB re 1 uPa (or dB re 1 W);
+and it takes the Mean noise level over the whole spectrum. It still
+averages over all pings in the file rather than showing a single ping.
+These levels are not spectral densities and depend on the sample rate, so
+they are useful only for comparison with the EK80 software.
 
 Other notes
 -----------
@@ -474,7 +487,7 @@ def calibration_table(vend, ch):
 
 
 def upa_offset_db_calibrated(freq, cal, c, rho):
-    """Return the offset in dB from dB re 1 W/Hz to dB re 1 uPa^2/Hz at freq.
+    """Return the offset in dB from dB re 1 W/Hz to dB re 1 uPa/sqrt(Hz) at freq.
 
     The conversion is p_a^2 = P * 4*pi*rho*c / (g(f) * lambda(f)^2), with
     the gain g(f) interpolated from the calibration table `cal` and
@@ -489,7 +502,7 @@ def upa_offset_db_calibrated(freq, cal, c, rho):
 
 
 def upa_offset_db(gain_db, f_nominal, c, rho):
-    """Return the offset in dB from dB re 1 W/Hz to dB re 1 uPa^2/Hz.
+    """Return the offset in dB from dB re 1 W/Hz to dB re 1 uPa/sqrt(Hz).
 
     The conversion is p_a^2 = P * 4*pi*rho*c / (g * lambda^2), where
     g * lambda^2 = g0 * (c/f_n)^2 under the assumption g(f) = g0 * (f/f_n)^2.
@@ -773,10 +786,11 @@ def main():
                          "(default 1/(512 us) = 1953 Hz).")
     ap.add_argument("--ek80-display", action="store_true",
                     help="Report the PSD and the noise values with the "
-                         "conventions of the EK80 Noise page: power per bin "
-                         "of width fs/1000, 1000-sample Welch segments, the "
-                         "mean of the sector power spectra, and the Mean "
-                         "noise level over the whole spectrum.")
+                         "conventions of the EK80 Noise page: power per "
+                         "spectral point (the per-hertz level plus "
+                         "10*log10(fs/1000)), 1000-sample Welch segments, the "
+                         "mean of the sector power spectra, the nominal gain, "
+                         "and the Mean noise level over the whole spectrum.")
     ap.add_argument("--keep-pulse", action="store_true",
                     help="Include the burst at the start of each ping in the "
                          "PSD. By default it is detected and excluded.")
@@ -938,19 +952,21 @@ def main():
             if unit == "upa" and offset is None:
                 print("    no transducer gain in file; reporting dB re 1 W/Hz")
                 unit = "watts"
-            # Step 12: Convert the PSD to uPa^2/Hz, which in dB equals
-            # dB re 1 uPa/sqrt(Hz).
+            # Step 12: Convert the PSD to mean-square pressure per hertz,
+            # whose level is in dB re 1 uPa/sqrt(Hz).
             psd_upa = None if offset is None else psd_w * 10 ** (offset / 10)
 
-            # With --ek80-display, convert every PSD from per hertz to per
-            # bin of width fs/1000, as the EK80 Noise page reports it.
+            # With --ek80-display, convert every PSD from power per hertz to
+            # power per spectral point, by multiplying by the point spacing
+            # Delta_f = fs/1000, as the EK80 Noise page reports it.
             if args.ek80_display:
-                bin_width = fs / EK80_POINTS
-                psd = psd * bin_width
-                psd_w = None if psd_w is None else psd_w * bin_width
-                psd_upa = None if psd_upa is None else psd_upa * bin_width
-                print(f"    EK80 display: levels per {bin_width:.2f} Hz bin "
-                      f"(+{10*np.log10(bin_width):.2f} dB)")
+                delta_f = fs / EK80_POINTS
+                psd = psd * delta_f
+                psd_w = None if psd_w is None else psd_w * delta_f
+                psd_upa = None if psd_upa is None else psd_upa * delta_f
+                print(f"    EK80 display: power per spectral point, "
+                      f"+10*log10(fs/1000) = +{10*np.log10(delta_f):.2f} dB "
+                      f"(point spacing {delta_f:.2f} Hz)")
 
             # Step 13: Compute the three noise summary values in each unit
             # and print them in the selected unit. For CW
@@ -971,10 +987,9 @@ def main():
                             args.cw_noise_bandwidth,
                             mean_over_all=args.ek80_display)
             if args.ek80_display:
-                bw = f"{fs / EK80_POINTS:.4g} Hz bin"
-                names = {"upa": f"dB re 1 uPa^2 per {bw}",
-                         "watts": f"dB re 1 W per {bw}",
-                         "relative": f"dB re 1 unit^2 per {bw}"}
+                names = {"upa": "dB re 1 uPa (per spectral point)",
+                         "watts": "dB re 1 W (per spectral point)",
+                         "relative": "dB re 1 unit (per spectral point)"}
             else:
                 names = {"upa": "dB re 1 uPa/sqrt(Hz)", "watts": "dB re 1 W/Hz",
                          "relative": "dB re 1 unit^2/Hz"}
@@ -993,8 +1008,8 @@ def main():
                                     settings=settings_summary(ds, ch),
                                     offset=offset, gain_source=gain_source,
                                     stats=stats.get(unit, {}), unit=unit,
-                                    bin_width=(fs / EK80_POINTS
-                                               if args.ek80_display else None))
+                                    delta_f=(fs / EK80_POINTS
+                                             if args.ek80_display else None))
 
     if not results:
         sys.exit("No complex data could be processed.")
@@ -1028,12 +1043,15 @@ def main():
                      fontsize=10)
         upa_label = "dB re 1 $\\mu$Pa/$\\sqrt{\\mathrm{Hz}}$"
         w_label = "dB re 1 W/Hz"
-        if r["bin_width"]:
-            # EK80 Noise page convention: power per bin of width fs/1000.
-            upa_label = f"dB re 1 $\\mu$Pa$^2$ per {r['bin_width']:.4g} Hz bin"
-            w_label = f"dB re 1 W per {r['bin_width']:.4g} Hz bin"
+        quantity = "PSD"
+        if r["delta_f"]:
+            # EK80 Noise page convention: power per spectral point, with the
+            # points Delta_f = fs/1000 apart.
+            quantity = f"Power per spectral point, $\\Delta f$ = {r['delta_f']:.4g} Hz"
+            upa_label = "dB re 1 $\\mu$Pa"
+            w_label = "dB re 1 W"
         if r["unit"] == "upa":
-            ax.set_ylabel(f"PSD ({upa_label},\n{r['gain_source']})")
+            ax.set_ylabel(f"{quantity}\n({upa_label}, {r['gain_source']})")
             if constant:
                 # The right axis shows the same PSD in dB re 1 W/Hz.
                 sec = ax.secondary_yaxis(
@@ -1041,7 +1059,7 @@ def main():
                                         lambda y, o=offset: y + o))
                 sec.set_ylabel(w_label)
         elif r["unit"] == "watts":
-            ax.set_ylabel(f"PSD ({w_label})")
+            ax.set_ylabel(f"{quantity}\n({w_label})")
             if constant:
                 # The right axis shows the same PSD in dB re 1 uPa/sqrt(Hz).
                 sec = ax.secondary_yaxis(
@@ -1060,7 +1078,7 @@ def main():
         ax.grid(True, alpha=0.3)
 
     axes[-1].set_xlabel("Frequency (kHz)")
-    title = ("Welch PSD of EK80 complex samples, EK80 Noise page convention"
+    title = ("Power spectrum of EK80 complex samples, EK80 Noise page convention"
              if args.ek80_display else "Welch PSD of EK80 complex samples")
     fig.suptitle(f"{title}\n{args.rawfile}")
     fig.tight_layout()
