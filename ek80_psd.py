@@ -858,6 +858,17 @@ def main():
             # Step 5: Exclude the start-of-ping burst, unless --keep-pulse
             # is given, so that the PSD contains only noise.
             cplx = da.values
+            # echopype pads every channel to the largest number of sectors
+            # in the file, so a 3-sector transducer recorded alongside a
+            # 4-sector one has a sector that is NaN in every ping. Drop such
+            # sectors, which would otherwise exclude every sample from the
+            # PSD and be counted in the number of sectors.
+            if cplx.ndim == 3:
+                present = np.isfinite(cplx).any(axis=(0, 2))
+                if not present.all():
+                    print(f"    dropping {int((~present).sum())} sector(s) "
+                          f"with no data (echopype padding)")
+                    cplx = cplx[:, present, :]
             min_sample = args.min_sample
             if not args.keep_pulse:
                 end = pulse_end_sample(cplx)
