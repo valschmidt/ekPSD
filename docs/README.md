@@ -2,7 +2,7 @@
 
 This folder holds copies of the documents cited in `ek80_psd.py`,
 `ek80_scan.py` and `analysis/`. The citation keys are those used in the
-`ek80_psd.py` docstring.
+top-level `README.md`.
 
 | Key | File | Used for |
 |---|---|---|

@@ -88,8 +88,8 @@ for ax, ch in zip(axes[:, 0], channels):
     def level(k, i0, i1, nperseg, combine, use_cal=True):
         """Return (frequency, PSD in dB re 1 uPa/sqrt(Hz)) for ping k, samples i0:i1.
 
-        The defaults of the call below are those described in the module
-        docstring; the arguments are kept so that alternatives can be tested.
+        The defaults of the call below are those described in the ek80_psd
+        README; the arguments are kept so that alternatives can be tested.
         """
         f, psd = m.channel_psd(x[k:k + 1], fs, nperseg, None, "hann", i0, i1, combine)
         f = m.absolute_frequency(f, fc, fs)

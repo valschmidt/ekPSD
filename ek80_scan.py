@@ -52,6 +52,9 @@ References
       datagrams (Parameter XML datagram and RAW3 sample datagram). A copy is
       in the docs/ directory.
       https://www.kongsbergdiscovery.online/ek80/interface_en/default.html
+
+Copyright (c) 2026, Val E. Schmidt and the University of New Hampshire.
+BSD 3-Clause License; see LICENSE.
 """
 
 import argparse

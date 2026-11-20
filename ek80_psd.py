@@ -5,6 +5,14 @@ samples in a Simrad EK80 .raw file, one plot per channel. The script is
 intended for measuring self-noise and ambient noise, typically with the
 echosounder in passive mode.
 
+By default, the PSD is given in dB re 1 uPa/sqrt(Hz), converted with a
+receive sensitivity derived from the transducer gain, and the script prints
+the three noise summary values of the EK80 Noise page (Mean noise level,
+Estimated noise floor and CW band noise). README.md describes the method
+in full: the frequency axis, the exclusion of the transmit pulse, the
+conversion to received power and to acoustic level, the summary values,
+and the conventions applied by --ek80-display.
+
 Requirements:
     pip install echopype scipy numpy matplotlib
 
@@ -16,261 +24,17 @@ Usage:
     ek80-psd file.raw --nperseg 512 --min-sample 500 --max-sample 20000
     ek80-psd file.raw --units watts
 
-References
-----------
-Copies of these documents are in the docs/ directory. Equation numbers
-refer to the published version of [A24], which differ from those of its
-arXiv preprint (arXiv:2104.07248).
+References (copies in docs/; equation numbers refer to the published
+version of [A24]):
+    [A24]  Andersen et al. (2024), Methods in Ecology and Evolution 15(2),
+           317-328. doi:10.1111/2041-210X.14261
+    [LK16] Lunde and Korneliussen (2016), J. Mar. Sci. Eng. 4(3), 43.
+           doi:10.3390/jmse4030043
+    [KM]   Kongsberg, Simrad EK80 Reference Manual, 395234/M.
+    [KI]   Kongsberg, Simrad EK80 Interface Specifications, 463229/F.
 
-[A24]  Andersen, L. N., Chu, D., Handegard, N. O., Heimvoll, H.,
-       Korneliussen, R., Macaulay, G. J., Ona, E., Patel, R., and
-       Pedersen, G. (2024). "Quantitative processing of broadband data as
-       implemented in a scientific split-beam echosounder." Methods in
-       Ecology and Evolution 15(2), 317-328. doi:10.1111/2041-210X.14261
-[LK16] Lunde, P., and Korneliussen, R. J. (2016). "Power-budget equations
-       and calibration factors for fish abundance estimation using
-       scientific echo sounder and sonar systems." Journal of Marine
-       Science and Engineering 4(3), 43. doi:10.3390/jmse4030043
-[KM]   Kongsberg. Simrad EK80 Reference Manual, 395234/M, Diagnostics
-       dialog box, Noise page.
-       https://www.kongsbergdiscovery.online/ek80/ref/ek80_ref_en_us.pdf
-[KI]   Kongsberg. Simrad EK80 Interface Specifications, 463229/F, raw file
-       datagrams.
-       https://www.kongsbergdiscovery.online/ek80/interface_en/default.html
-
-Output
-------
-For each channel, the script prints the settings stored in the file
-(channel mode, pulse type, transmit power, pulse duration for CW pulses,
-frequency band and sample rate) followed by the three noise values that the
-Noise page of the EK80 software reports (see "Noise summary values"). It
-then plots one axis per channel, stacked vertically. By default, the PSD
-and the noise values are given in dB re 1 uPa/sqrt(Hz), the unit used by
-the EK80 software [KM], converted with the receive sensitivity derived
-from the transducer gain as described below, and the values in
-dB re 1 W/Hz are printed alongside. When the conversion is a single offset
-(nominal gain), a right-hand axis shows the PSD in dB re 1 W/Hz; when it
-varies with frequency (calibrated gain), there is no second axis. With
---units watts, the PSD is plotted in dB re 1 W/Hz, and with --units
-relative it is plotted in sample units^2/Hz.
-
-Frequency axis
---------------
-[A24] describes the receiver processing as a sequence of stages, each of
-which applies a complex band-pass filter and then decimates (Eq. 1), giving
-a final sample rate equal to the receiver sample rate divided by the
-product of the decimation factors (Eq. 2). The chain contains no mixing
-stage. The filter coefficients and decimation factors are recorded in the
-FIL1 datagrams [KI]; echopype stores them as the WBT (first-stage) and PC
-(second-stage) filters. Because each decimation aliases the band down by a
-multiple of the output sample rate fs, the spectrum of the recorded
-samples is generally not centred on the transmit centre frequency. This
-script maps each Welch frequency bin back to absolute frequency by choosing
-the alias that lies in the window [fc - fs/2, fc + fs/2), where fc is the
-midpoint of the transmit band recorded in the file. The option
---show-filter overlays the combined response of the two filter stages,
-computed from the stored coefficients; a PSD of noise should follow this
-shape.
-
-Transmit pulse
---------------
-In active mode, each ping begins with the transmit pulse, which can be
-roughly 100 dB above the noise. In the passive-mode example file examined
-during development, a burst of similar duration was also present at the
-start of every ping; its origin has not been established. Either burst
-dominates a PSD of the whole record. By default, the script therefore finds
-where the burst ends in each channel and excludes the earlier samples from
-the PSD and the noise summary values. The option --keep-pulse includes them
-instead. The option --min-sample sets a later first sample if needed; the
-later of the two is used. This also matches [KM], which states that the
-EK80 software estimates noise from the range after the transmit pulse.
-
-Received electric power (dB re 1 W/Hz)
----------------------------------------
-[A24] defines the received power into a matched receiver load, summed over
-all N_u transducer sectors, as (Eq. 13)
-
-    p = N_u * (|y| / (2*sqrt(2)))^2 * (|z_rx + z_td| / z_rx)^2 / z_td
-
-where y is the complex sample averaged over the sectors (Eq. 8), z_rx is
-the transceiver impedance and z_td is the transducer impedance. In [A24],
-y is the pulse-compressed signal. This script does not pulse-compress;
-it applies the same scale factor to the Welch PSD of the uncompressed
-sector-mean samples. The result is the PSD, in W/Hz, of the electric power
-delivered to a matched load within the receiver's filter bandwidth.
-Integrating it over frequency recovers the time-domain mean of p computed
-from the uncompressed samples. z_rx is read from the file. If the file
-contains a broadband calibration table for the channel (see below), z_td is
-taken from that table at each frequency; otherwise it is 75 ohm, the
-default used by echopype. --z-transducer sets a constant z_td that
-overrides both. With --beam-combine sum, the
-factor is divided by N_u^2 relative to "mean", because the sum is N_u times
-the mean. With --beam-combine each, every sector is treated as a separate
-receiver with N_u = 1.
-
-Acoustic level (dB re 1 uPa/sqrt(Hz))
--------------------------------------
-This script writes levels with the traditional references: dB re
-1 uPa/sqrt(Hz) for a spectral density and dB re 1 uPa for a power per
-spectral point. The quantity computed is the mean-square pressure (per hertz,
-or per point), and 10*log10(p^2 / p_ref^2) = 20*log10(p / p_ref), so these
-levels are numerically equal to the same levels written with the mean-square
-references dB re 1 uPa^2/Hz and dB re 1 uPa^2. [KM] states that the
-EK80 software compensates its PSD for the transducer receive sensitivity.
-The file does not contain a receive sensitivity, so this script derives
-one from the transducer gain. The derivation is this script's own and is
-not given in [A24]. [LK16] (Eqs. 3-4) defines the axial transducer gain as
-g0 = eta * D0, the product of the electroacoustic efficiency and the axial
-directivity factor. The single-target power budget in [A24] (Eq. 19) contains
-the product p_tx * lambda^2 * g^2 / (16*pi^2). That product equals the
-intensity incident on the target, p_tx * g / (4*pi*r^2), multiplied by an
-effective receiving area A = g * lambda^2 / (4*pi). A plane wave with
-mean-square pressure p_a^2 therefore delivers a received power
-P = A * p_a^2 / (rho * c), which gives
-
-    p_a^2 [Pa^2/Hz] = P [W/Hz] * 4*pi*rho*c / (g * lambda^2)
-
-and multiplying by 10^12 converts Pa^2 to uPa^2.
-
-The gain g comes from one of two sources:
-  * Calibrated gain. If the Transducer configuration XML contains a
-    broadband calibration for the channel (FrequencyPar elements, which
-    echopype stores as "gain" and "impedance_transducer" against
-    "cal_frequency"), the script interpolates the gain g(f) at each
-    frequency and uses lambda(f) = c/f. The conversion then varies across
-    the band. Outside the calibrated band, the gain at the nearest end of
-    the table is used.
-  * Nominal gain. Otherwise, the script uses the gain g0 at the nominal
-    frequency f_n (echopype variable "gain_correction", taking the
-    pulse-duration entry nearest to the recorded pulse duration) and
-    assumes that the gain scales as g(f) = g0 * (f/f_n)^2, as it would for
-    a transducer of fixed effective area. Under that assumption,
-    g * lambda^2 = g0 * (c/f_n)^2 is constant across the band, and the
-    conversion reduces to a single offset in dB, which the script prints.
-The script prints which source it used for each channel. The sound speed c
-is the transducer sound speed recorded in the file (override with
---sound-speed), and the water density rho defaults to 1026 kg/m^3 (--rho).
-The result is the on-axis plane-wave pressure that would produce the
-measured power. For a noise field arriving from many directions, the true
-pressure level differs because the beam pattern weights each direction.
-
-The levels from this script are per hertz. The Noise page of the current
-EK80 software reports levels that are per frequency bin, even though it
-labels them dB re 1 uPa/sqrt(Hz); see "Matching the EK80 Noise page"
-below.
-
-Noise summary values
---------------------
-[KM] describes the Noise page of the EK80 software, which must be in
-passive mode to show it. For LFM pulses, the page plots the spectrum of the
-received noise, estimated with Welch's method from the echogram range after
-the transmit pulse, compensated for the transducer receive sensitivity and
-bandwidth, and reported in dB re 1 uPa/sqrt(Hz). [KM] summarises the
-spectrum with three values, which this script computes from its own Welch
-PSD as follows by default:
-  * Mean noise level: [KM] defines it as "the average value of all data
-    points in the noise plot". The script averages the PSD over the band
-    described below. (With --ek80-display it averages over the whole
-    spectrum instead; see "Matching the EK80 Noise page".)
-  * Estimated noise floor: [KM] defines it as "a mean level calculated from
-    the quietest 10% of samples in the noise plot". The script averages the
-    quietest 10% of the PSD bins in the band.
-  * CW band noise: [KM] defines it as "the mean noise within the bandwidth
-    of a 512 us pulse around the transducer's nominal frequency". [KM] does
-    not give that bandwidth; the script uses 1/(512 us), or 1953 Hz, which
-    can be changed with --cw-noise-bandwidth. The comparison described in
-    "Matching the EK80 Noise page" confirmed this bandwidth.
-For an LFM pulse, the band is the transmit band recorded in the file. For a
-CW pulse, the recorded start and stop frequencies are equal, so the band is
-the nominal bandwidth of the transmitted pulse, from f - 1/(2*tau) to
-f + 1/(2*tau), where f is the transmit frequency and tau is the pulse
-duration. [KM] states that in CW mode the software reports a single noise
-value at the operating frequency; the script reports all three values for
-CW pulses, and they are close to each other because the bands are narrow.
-
-The script takes all means in linear power and then converts them to dB.
-[KM] does not say whether the software averages the plotted values in dB
-or in linear power. Averaging in dB gives a lower value wherever the PSD
-varies across the band, for example around tones; the size of the
-difference depends on the spectrum. [KM] also states that the software
-averages the spectrum over a calculation interval set by the user (200
-pings in the installation examined during development); the script
-averages over all pings in the file. The 2024 version of the EK80
-software, which was used to view the example files, instead displays a
-"Noise Estimate" and a noise spectrum in dB rel 1 W; this script does not
-reproduce those displays.
-
-Matching the EK80 Noise page (--ek80-display)
----------------------------------------------
-The noise spectra of the current EK80 software were obtained exactly through
-its REST noise-spectrum subscription [KI] (NoiseDatagram in the software's
-sounder.proto) for seven pings of each channel of a passive-mode file, and
-compared with this script for the same pings and the same 10 to 160 m range
-window (analysis/ek80_rest_noise.py and analysis/compare_rest.py). The
-comparison showed the following:
-  * Each spectrum has 1000 points spread evenly over one sample-rate width,
-    centred on the transmit band, the same alias window that this script
-    uses. The points are therefore Delta_f = fs/1000 apart, which is the bin
-    spacing of a 1000-point FFT. Delta_f is neither the bandwidth of a point
-    (with a Hann window, each FFT point responds to an equivalent noise
-    bandwidth of 1.5 * Delta_f) nor the total bandwidth (fs).
-  * The levels are power per spectral point, not power per hertz: they
-    equal this script's per-hertz levels L_Hz plus 10*log10(Delta_f),
-
-        L_EK80 = L_Hz + 10*log10(fs / 1000),
-
-    which is a power spectrum whose points add up to the total mean power
-    (the normalisation |X_k|^2 / N^2 of an unwindowed N-point FFT). The
-    software nevertheless labels them dB re 1 uPa/sqrt(Hz). This correction
-    reproduced the ES70-18CD spectrum, which uses the nominal gain, to
-    within 0.1 dB, with no tilt across the band. For the ES200-7C, which uses a calibration table, a
-    residual of +1.45 dB (software minus script) remained, rising by about
-    1.6 dB across the band.
-  * Mean noise level is the linear mean over all 1000 points, including the
-    points outside the transmit band. Estimated noise floor is the mean of
-    the quietest 10% of the points within the transmit band. CW band noise is
-    the linear mean over +-976.6 Hz, that is 1/(512 us), around the nominal
-    frequency. Computed in these ways from the software's own spectrum, all
-    three reproduced the values that the software reported to within 0.1 dB.
-  * The software combines the four sectors by averaging their power
-    spectra, not by averaging their complex samples. With the complex mean
-    of Eq. 8 of [A24], the ES70-18CD differed by up to 6 dB between 66 and
-    73 kHz, where the noise was partly correlated between sectors; with the
-    mean of the sector power spectra (--beam-combine each), the difference
-    was the same across the whole band (+0.8 dB, spread 1.4 dB). For noise
-    that is uncorrelated between sectors, the two methods give the same
-    level.
-  * The software converts to pressure with the nominal gain, scaled as
-    (f/f_n)^2, even for a channel that has a calibration table. For the
-    ES200-7C, using the calibration table left a difference that varied by
-    0.9 dB across the band, following the shape of the calibrated gain;
-    using the nominal gain made it constant to within 0.3 dB.
-  * The software computes each spectrum from a single ping.
-With all of these conventions applied, the software's levels were higher
-than the script's by a constant +2.7 dB for the ES200-7C and +0.8 dB for
-the ES70-18CD. The cause of these remaining differences has not been
-found.
-The option --ek80-display applies these conventions: it uses Welch segments
-of 1000 samples (unless --nperseg is given), so that the frequency
-resolution is fs/1000; it averages the power spectra of the sectors (unless
---beam-combine is given); it uses the nominal gain even when a calibration
-table is present; it reports the spectrum and the noise values as power per
-spectral point, L_Hz + 10*log10(fs/1000), in dB re 1 uPa (or dB re 1 W);
-and it takes the Mean noise level over the whole spectrum. It still
-averages over all pings in the file rather than showing a single ping.
-These levels are not spectral densities and depend on the sample rate, so
-they are useful only for comparison with the EK80 software.
-
-Other notes
------------
-  * Split-beam transducers record one complex sample per sector, usually
-    four. By default (--beam-combine mean), the complex samples are averaged
-    over sectors before the PSD is computed, as in Eq. 8 of [A24]. With
-    --beam-combine each, a PSD is computed for each sector and the PSDs are
-    averaged.
-  * The channel mode is read from the ChannelMode attribute in the
-    Parameter XML datagram. [KI] defines it on the Initial Parameter XML
-    datagram page: 0 indicates active mode and 1 indicates passive mode.
+Copyright (c) 2026, Val E. Schmidt and the University of New Hampshire.
+BSD 3-Clause License; see LICENSE.
 """
 
 import argparse
@@ -374,7 +138,7 @@ def report_channel(ds, ch):
 
 
 # Number of points in a noise spectrum of the EK80 Noise page, spread over
-# one sample-rate width (see "Matching the EK80 Noise page").
+# one sample-rate width (see "Matching the EK80 Noise page" in README.md).
 EK80_POINTS = 1000
 
 # Meaning of the ChannelMode attribute, as defined on the Initial Parameter
@@ -492,7 +256,7 @@ def upa_offset_db_calibrated(freq, cal, c, rho):
     The conversion is p_a^2 = P * 4*pi*rho*c / (g(f) * lambda(f)^2), with
     the gain g(f) interpolated from the calibration table `cal` and
     lambda(f) = c/f. Outside the table, the gain at its nearest end is used.
-    The module docstring explains the derivation.
+    README.md explains the derivation.
     """
     f_cal, g_cal_db, _ = cal
     g = 10 ** (np.interp(freq, f_cal, g_cal_db) / 10)
@@ -506,7 +270,7 @@ def upa_offset_db(gain_db, f_nominal, c, rho):
 
     The conversion is p_a^2 = P * 4*pi*rho*c / (g * lambda^2), where
     g * lambda^2 = g0 * (c/f_n)^2 under the assumption g(f) = g0 * (f/f_n)^2.
-    The module docstring explains the derivation and its limitations.
+    README.md explains the derivation and its limitations.
     """
     g_lambda2 = 10 ** (gain_db / 10) * (c / f_nominal) ** 2
     # The final +120 dB converts Pa^2 to uPa^2.
@@ -521,7 +285,7 @@ def noise_summary(freq, psd, f_lo, f_hi, f_nominal, cw_bandwidth,
     frequency band [f_lo, f_hi]; with mean_over_all, "Mean noise level" is
     instead the mean over all frequencies, as on the EK80 Noise page. "CW band noise" is computed over a band of
     width cw_bandwidth centred on f_nominal. All means are linear. A value is
-    NaN if its band contains no frequency bins. The module docstring explains
+    NaN if its band contains no frequency bins. README.md explains
     how these values relate to those defined in [KM].
     """
     # Mean over the band, mean of its quietest 10% of bins, and mean over
@@ -934,14 +698,14 @@ def main():
                       f"({z_source}), sectors = {n_sectors}")
 
             # Step 11: Compute the conversion from dB re 1 W/Hz to
-            # dB re 1 uPa/sqrt(Hz) (see the module docstring), using the
+            # dB re 1 uPa/sqrt(Hz) (see README.md), using the
             # calibrated gain g(f) if available and the nominal gain
             # otherwise. It is an array over frequency for a calibrated
             # gain, or a single value for the nominal gain.
             offset, gain_source = None, None
             # The EK80 Noise page uses the nominal gain even when a
             # calibration table is present (see "Matching the EK80 Noise
-            # page"), so --ek80-display does the same.
+            # page" in README.md), so --ek80-display does the same.
             if psd_w is not None and cal is not None and not args.ek80_display:
                 offset = upa_offset_db_calibrated(freq, cal, c, args.rho)
                 gain_source = "calibrated gain"
