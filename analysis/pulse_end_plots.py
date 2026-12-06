@@ -1,5 +1,5 @@
 """
-Illustrate ek80_psd.pulse_end_sample() on several EK80 files.
+Illustrate ekPSD.pulse_end_sample() on several EK80 files.
 
 For each channel, the script averages the power |x|^2 of the complex samples
 over pings and sectors, as pulse_end_sample() does before smoothing, and
@@ -21,7 +21,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 sys.path.insert(0, "/Users/vschmidt/gitsrc/ekPSD")
-import ek80_psd as m  # noqa: E402
+import ekPSD as m  # noqa: E402
 
 OUT = os.path.dirname(os.path.abspath(__file__))
 E = "/Volumes/ASV_03/DRIX/Expeditions"

@@ -1,7 +1,7 @@
 # References
 
-This folder holds copies of the documents cited in `ek80_psd.py`,
-`ek80_scan.py` and `analysis/`. The citation keys are those used in the
+This folder holds copies of the documents cited in `ekPSD.py`,
+`ekScan.py` and `analysis/`. The citation keys are those used in the
 top-level `README.md`.
 
 | Key | File | Used for |
@@ -16,7 +16,7 @@ top-level `README.md`.
 
 ## Walkthrough
 
-`ek80_psd_walkthrough.pdf` illustrates the processing of `ek80_psd.py` step
+`ekPSD_walkthrough.pdf` illustrates the processing of `ekPSD.py` step
 by step on one channel of a `.raw` file, with a plot of each intermediate
 result, the equations used (with equation numbers from the references
 above), and a description and example of every command-line option. It is
@@ -28,6 +28,6 @@ python docs/make_walkthrough.py                       # data/DRIX08-D20260930-T1
 python docs/make_walkthrough.py other.raw --channel ES70
 ```
 
-The help text of each option is read from `ek80_psd.build_parser()`; when an
+The help text of each option is read from `ekPSD.build_parser()`; when an
 option is added, the script stops until it is given an entry in
 `OPTION_NOTES`.

@@ -4,10 +4,10 @@ Scan a directory tree of Simrad EK80 .raw files and report which files
 contain passive-mode pings.
 
 Usage:
-    ek80-scan /path/to/data
-    ek80-scan /path/to/data --all
-    ek80-scan /path/to/data --csv scan.csv
-    ek80-scan /path/to/data --min-range 300
+    ekScan /path/to/data
+    ekScan /path/to/data --all
+    ekScan /path/to/data --csv scan.csv
+    ekScan /path/to/data --min-range 300
 
 How it works
 ------------

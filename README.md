@@ -3,27 +3,27 @@
 Tools for measuring self-noise and ambient noise with a Simrad EK80
 echosounder, typically operated in passive mode.
 
-* **`ek80-psd`** computes and plots the Welch power spectral density (PSD)
+* **`ekPSD`** computes and plots the Welch power spectral density (PSD)
   of the complex samples in an EK80 `.raw` file, one plot per channel. It
   reports the PSD in dB re 1 µPa/√Hz and reproduces the three summary values
   on the Diagnostics → Noise tab of the EK80 software.
-* **`ek80-scan`** scans a directory tree of `.raw` files and reports which
+* **`ekScan`** scans a directory tree of `.raw` files and reports which
   files contain passive-mode pings, and the range to which each channel was
   recorded.
 
 ![Welch PSD of an ES200-7C and an ES70-18CD recorded in passive mode, in dB re 1 µPa/√Hz, with the combined receiver filter response overlaid](docs/images/psd_example.png)
 
-*Output of `ek80-psd data/DRIX08-D20260930-T145130.raw --show-filter` for
+*Output of `ekPSD data/DRIX08-D20260930-T145130.raw --show-filter` for
 an ES200-7C (160–260 kHz) and an ES70-18CD (55–90 kHz), both recorded in
 passive mode with LFM pulses. The dashed line is the combined response of
 the two receiver filter stages stored in the file, and the shaded band, too
 narrow to see at this scale, is the 95% confidence interval. The right-hand
 axis gives the same PSD in dB re 1 W/Hz.*
 
-For a step-by-step illustration of how `ek80-psd` computes these plots,
+For a step-by-step illustration of how `ekPSD` computes these plots,
 with a figure at each step, the equations from the references, and an
 example for every option, see the walkthrough
-[docs/ek80_psd_walkthrough.pdf](docs/ek80_psd_walkthrough.pdf).
+[docs/ekPSD_walkthrough.pdf](docs/ekPSD_walkthrough.pdf).
 
 ## Installation
 
@@ -37,11 +37,11 @@ irm https://raw.githubusercontent.com/valschmidt/ekPSD/main/install.ps1 | iex
 
 This runs [install.ps1](install.ps1), which installs
 [uv](https://docs.astral.sh/uv/) (a Python package manager) if you don't have
-it, and uses it to install `ek80-psd` and `ek80-scan` with their own copy of
+it, and uses it to install `ekPSD` and `ekScan` with their own copy of
 Python and of the packages they need. Everything is installed for your user
 account only, so you don't need administrator rights, and it doesn't touch any
 other Python on the computer. Then, in a **new** PowerShell window, type
-`ek80-psd --help`, or `ek80-psd C:\path\to\file.raw`.
+`ekPSD --help`, or `ekPSD C:\path\to\file.raw`.
 
 **Updating:** run the same `irm ... | iex` command again.
 
@@ -51,8 +51,8 @@ other Python on the computer. Then, in a **new** PowerShell window, type
 irm https://raw.githubusercontent.com/valschmidt/ekPSD/main/uninstall.ps1 | iex
 ```
 
-[uninstall.ps1](uninstall.ps1) removes `ek80-psd` and `ek80-scan` and the
-packages installed for them (it runs `uv tool uninstall ek80-psd`). It keeps
+[uninstall.ps1](uninstall.ps1) removes `ekPSD` and `ekScan` and the
+packages installed for them (it runs `uv tool uninstall ekPSD`). It keeps
 uv, and the copy of Python that uv installed, because other programs may use
 them. To remove those too, run it with `-All`:
 
@@ -82,68 +82,67 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 pip install -e .
 ```
 
-This installs the `ek80-psd` and `ek80-scan` commands, together with
-echopype, NumPy, SciPy and Matplotlib. `pip uninstall ek80-psd` removes them.
+This installs the `ekPSD` and `ekScan` commands, together with
+echopype, NumPy, SciPy and Matplotlib. `pip uninstall ekPSD` removes them.
 
 ## Examples
 
 ```sh
 # Plot the PSD of each channel in dB re 1 uPa/sqrt(Hz) and print the noise summary values.
-ek80-psd file.raw
+ekPSD file.raw
 
 # Overlay the receiver filter response and save the figure to psd.png.
-ek80-psd file.raw --show-filter --out psd.png
+ekPSD file.raw --show-filter --out psd.png
 
 # Include the burst at the start of each ping, which is excluded by default.
-ek80-psd file.raw --keep-pulse
+ekPSD file.raw --keep-pulse
 
 # Report the spectrum and noise values with the conventions of the EK80
 # Diagnostics → Noise tab.
-ek80-psd file.raw --ek80-display
+ekPSD file.raw --ek80-display
 
 # Use 512-sample Welch segments and only range samples 500 to 19999.
-ek80-psd file.raw --nperseg 512 --min-sample 500 --max-sample 20000
+ekPSD file.raw --nperseg 512 --min-sample 500 --max-sample 20000
 
 # Plot the PSD in dB re 1 W/Hz into a matched load instead of acoustic units.
-ek80-psd file.raw --units watts
+ekPSD file.raw --units watts
 
 # Average exactly 500 Welch segments, for comparison with other files at the
 # same N, and write the plotted values to psd.csv.
-ek80-psd file.raw --n-windows 500 --csv psd.csv
+ekPSD file.raw --n-windows 500 --csv psd.csv
 
 # Shade a 99% confidence interval around the PSD instead of the default 95%.
-ek80-psd file.raw --confidence 0.99
+ekPSD file.raw --confidence 0.99
 
 # List the .raw files under /path/to/data that contain passive-mode pings.
-ek80-scan /path/to/data
+ekScan /path/to/data
 
 # List every .raw file under /path/to/data, passive or not.
-ek80-scan /path/to/data --all
+ekScan /path/to/data --all
 
 # Also write one row per file and channel to scan.csv.
-ek80-scan /path/to/data --csv scan.csv
+ekScan /path/to/data --csv scan.csv
 
 # List only files with a passive channel recorded to at least 300 m.
-ek80-scan /path/to/data --min-range 300
+ekScan /path/to/data --min-range 300
 ```
 
 ## Usage
 
 The full output of `--help` for each command follows.
 
-### `ek80-psd`
+### `ekPSD`
 
 ```text
-usage: ek80-psd [-h] [--nperseg NPERSEG] [--noverlap NOVERLAP]
-                [--window WINDOW] [--n-windows N_WINDOWS]
-                [--confidence CONFIDENCE] [--min-sample MIN_SAMPLE]
-                [--max-sample MAX_SAMPLE] [--beam-combine {mean,sum,each}]
-                [--units {upa,watts,relative}] [--z-transducer Z_TRANSDUCER]
-                [--sound-speed SOUND_SPEED] [--rho RHO]
-                [--cw-noise-bandwidth CW_NOISE_BANDWIDTH] [--ek80-display]
-                [--keep-pulse] [--show-filter] [--out OUT] [--csv CSV]
-                [--no-show]
-                rawfile
+usage: ekPSD [-h] [--nperseg NPERSEG] [--noverlap NOVERLAP] [--window WINDOW]
+             [--n-windows N_WINDOWS] [--confidence CONFIDENCE]
+             [--min-sample MIN_SAMPLE] [--max-sample MAX_SAMPLE]
+             [--beam-combine {mean,sum,each}] [--units {upa,watts,relative}]
+             [--z-transducer Z_TRANSDUCER] [--sound-speed SOUND_SPEED]
+             [--rho RHO] [--cw-noise-bandwidth CW_NOISE_BANDWIDTH]
+             [--ek80-display] [--keep-pulse] [--show-filter] [--out OUT]
+             [--csv CSV] [--no-show]
+             rawfile
 
 Compute and plot the Welch power spectral density (PSD) of the complex
 samples in a Simrad EK80 .raw file, one plot per channel. The script is
@@ -162,13 +161,13 @@ Requirements:
     pip install echopype scipy numpy matplotlib
 
 Usage:
-    ek80-psd file.raw
-    ek80-psd file.raw --show-filter --out psd.png
-    ek80-psd file.raw --keep-pulse
-    ek80-psd file.raw --ek80-display
-    ek80-psd file.raw --nperseg 512 --min-sample 500 --max-sample 20000
-    ek80-psd file.raw --units watts
-    ek80-psd file.raw --n-windows 500 --csv psd.csv
+    ekPSD file.raw
+    ekPSD file.raw --show-filter --out psd.png
+    ekPSD file.raw --keep-pulse
+    ekPSD file.raw --ek80-display
+    ekPSD file.raw --nperseg 512 --min-sample 500 --max-sample 20000
+    ekPSD file.raw --units watts
+    ekPSD file.raw --n-windows 500 --csv psd.csv
 
 References (copies in docs/; equation numbers refer to the published
 version of [A24]):
@@ -255,19 +254,19 @@ options:
   --no-show             Do not open a plot window.
 ```
 
-### `ek80-scan`
+### `ekScan`
 
 ```text
-usage: ek80-scan [-h] [--all] [--min-range MIN_RANGE] [--csv CSV] directory
+usage: ekScan [-h] [--all] [--min-range MIN_RANGE] [--csv CSV] directory
 
 Scan a directory tree of Simrad EK80 .raw files and report which files
 contain passive-mode pings.
 
 Usage:
-    ek80-scan /path/to/data
-    ek80-scan /path/to/data --all
-    ek80-scan /path/to/data --csv scan.csv
-    ek80-scan /path/to/data --min-range 300
+    ekScan /path/to/data
+    ekScan /path/to/data --all
+    ekScan /path/to/data --csv scan.csv
+    ekScan /path/to/data --min-range 300
 
 How it works
 ------------
@@ -334,16 +333,16 @@ options:
 
 | Path | Contents |
 |---|---|
-| `ek80_psd.py` | The `ek80-psd` command. |
-| `ek80_scan.py` | The `ek80-scan` command. Its docstring describes how the scanner reads the datagrams. |
+| `ekPSD.py` | The `ekPSD` command. |
+| `ekScan.py` | The `ekScan` command. Its docstring describes how the scanner reads the datagrams. |
 | `analysis/` | Exploratory scripts used to work out how the EK80 software computes its noise spectrum, including the comparison with the spectra published through its REST interface. See `analysis/README.md`. |
-| `install.ps1`, `uninstall.ps1` | Install and remove `ek80-psd` and `ek80-scan` on Windows with uv (see [Installation](#windows)). |
-| `docs/` | Copies of the cited references and the EK80 `sounder.proto` (see `docs/README.md`), and [`ek80_psd_walkthrough.pdf`](docs/ek80_psd_walkthrough.pdf), a step-by-step illustration of the processing with plots and a reference for every option, built by `python docs/make_walkthrough.py` (needs pdflatex). |
+| `install.ps1`, `uninstall.ps1` | Install and remove `ekPSD` and `ekScan` on Windows with uv (see [Installation](#windows)). |
+| `docs/` | Copies of the cited references and the EK80 `sounder.proto` (see `docs/README.md`), and [`ekPSD_walkthrough.pdf`](docs/ekPSD_walkthrough.pdf), a step-by-step illustration of the processing with plots and a reference for every option, built by `python docs/make_walkthrough.py` (needs pdflatex). |
 | `data/` | Example `.raw` files (not tracked by git). |
 
 ---
 
-# How `ek80-psd` works
+# How `ekPSD` works
 
 Equation numbers refer to the published version of [A24], which differ from
 those of its arXiv preprint (arXiv:2104.07248). The references are listed at

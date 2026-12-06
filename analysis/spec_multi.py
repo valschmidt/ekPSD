@@ -27,7 +27,7 @@ import numpy as np
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-import ek80_psd as m  # noqa: E402
+import ekPSD as m  # noqa: E402
 
 Z_TD = 75.0
 panels = []

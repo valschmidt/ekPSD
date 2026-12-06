@@ -17,13 +17,13 @@ Requirements:
     pip install echopype scipy numpy matplotlib
 
 Usage:
-    ek80-psd file.raw
-    ek80-psd file.raw --show-filter --out psd.png
-    ek80-psd file.raw --keep-pulse
-    ek80-psd file.raw --ek80-display
-    ek80-psd file.raw --nperseg 512 --min-sample 500 --max-sample 20000
-    ek80-psd file.raw --units watts
-    ek80-psd file.raw --n-windows 500 --csv psd.csv
+    ekPSD file.raw
+    ekPSD file.raw --show-filter --out psd.png
+    ekPSD file.raw --keep-pulse
+    ekPSD file.raw --ek80-display
+    ekPSD file.raw --nperseg 512 --min-sample 500 --max-sample 20000
+    ekPSD file.raw --units watts
+    ekPSD file.raw --n-windows 500 --csv psd.csv
 
 References (copies in docs/; equation numbers refer to the published
 version of [A24]):
@@ -620,7 +620,7 @@ def write_csv(path, results, args):
 # Main
 # --------------------------------------------------------------------------- #
 def build_parser():
-    """Return the command-line parser of ek80-psd."""
+    """Return the command-line parser of ekPSD."""
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("rawfile", help="The Simrad EK80 .raw file to read.")

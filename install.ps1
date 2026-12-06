@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Installs (or updates) ek80-psd and ek80-scan on Windows.
+    Installs (or updates) ekPSD and ekScan on Windows.
 
 .DESCRIPTION
     Run it from PowerShell with:
@@ -8,7 +8,7 @@
         irm https://raw.githubusercontent.com/valschmidt/ekPSD/main/install.ps1 | iex
 
     It installs uv (https://docs.astral.sh/uv/) if it isn't already installed, then uses uv to install
-    ek80-psd and ek80-scan, with their own copy of Python and the packages they need (echopype, NumPy,
+    ekPSD and ekScan, with their own copy of Python and the packages they need (echopype, NumPy,
     SciPy, Matplotlib), for the current user only: no administrator rights are needed. It puts the two
     commands on the PATH. Running it again updates them to the latest version.
 
@@ -23,7 +23,7 @@ param(
     [string]$Source = 'https://github.com/valschmidt/ekPSD/archive/refs/heads/main.zip'
 )
 
-function Install-Ek80Psd {
+function Install-EkPSD {
     $ErrorActionPreference = 'Stop'
 
     # Pick up PATH changes made since this window was opened (by an earlier install, for instance).
@@ -37,7 +37,7 @@ function Install-Ek80Psd {
         if ($LASTEXITCODE -ne 0) { throw "uv $($args -join ' ') failed (exit code $LASTEXITCODE)" }
     }
 
-    Write-Host "Installing ek80-psd" -ForegroundColor Cyan
+    Write-Host "Installing ekPSD" -ForegroundColor Cyan
 
     # 1. uv, which installs Python and the packages.
     Update-SessionPath
@@ -55,36 +55,36 @@ function Install-Ek80Psd {
         else { throw "uv was installed, but can't be found. Open a new PowerShell window and run this again." }
     }
 
-    # 2. ek80-psd itself. A local folder is installed as it is; a URL is installed under the package
+    # 2. ekPSD itself. A local folder is installed as it is; a URL is installed under the package
     #    name. --reinstall fetches the code again, so running this again updates it.
-    if (Get-Process -Name ek80-psd, ek80-scan -ErrorAction SilentlyContinue) {
-        throw "ek80-psd or ek80-scan is running. Close it (close its plot window, or press Ctrl-C), then run this again."
+    if (Get-Process -Name ekPSD, ekScan -ErrorAction SilentlyContinue) {
+        throw "ekPSD or ekScan is running. Close it (close its plot window, or press Ctrl-C), then run this again."
     }
     if (Test-Path -LiteralPath $Source -PathType Container) {
         $spec = (Resolve-Path -LiteralPath $Source).Path
     } else {
-        $spec = "ek80-psd @ $Source"
+        $spec = "ekPSD @ $Source"
     }
-    Write-Host "Installing ek80-psd from $Source..."
+    Write-Host "Installing ekPSD from $Source..."
     Invoke-Uv tool install --python 3.12 --reinstall --force $spec
 
     # 3. Put the folder uv installs commands into (usually ~\.local\bin) on the PATH, for new windows.
     Invoke-Uv tool update-shell
     $bin = (& $uv tool dir --bin).Trim()
-    foreach ($exe in 'ek80-psd.exe', 'ek80-scan.exe') {
+    foreach ($exe in 'ekPSD.exe', 'ekScan.exe') {
         if (-not (Test-Path (Join-Path $bin $exe))) { throw "the installation finished, but $exe isn't in $bin." }
     }
 
     Write-Host ""
-    Write-Host "ek80-psd is installed." -ForegroundColor Green
+    Write-Host "ekPSD is installed." -ForegroundColor Green
     Write-Host "In a new PowerShell window, type:"
-    Write-Host "    ek80-psd --help"
-    Write-Host "    ek80-psd C:\path\to\file.raw"
+    Write-Host "    ekPSD --help"
+    Write-Host "    ekPSD C:\path\to\file.raw"
     Write-Host "To remove it, run uninstall.ps1 (see README.md)."
 }
 
 try {
-    Install-Ek80Psd
+    Install-EkPSD
 } catch {
     # Not exit: when run with "irm ... | iex", exit would close the user's PowerShell window.
     Write-Host "Installation failed: $($_.Exception.Message)" -ForegroundColor Red

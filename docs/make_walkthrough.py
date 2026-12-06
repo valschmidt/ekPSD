@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Build docs/ek80_psd_walkthrough.pdf, a step-by-step illustration of how
-ek80-psd computes the power spectral density of an EK80 .raw file.
+Build docs/ekPSD_walkthrough.pdf, a step-by-step illustration of how
+ekPSD computes the power spectral density of an EK80 .raw file.
 
-The script runs each processing step of ek80_psd.py on one channel of a
+The script runs each processing step of ekPSD.py on one channel of a
 .raw file, plots the intermediate result, and typesets the plots with a
 short description of each step and a reference for every command-line
 option. The text is written as LaTeX and compiled with pdflatex, which must
@@ -36,10 +36,10 @@ import matplotlib.pyplot as plt  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
-import ek80_psd as k  # noqa: E402
+import ekPSD as k  # noqa: E402
 
 DEFAULT_RAW = os.path.join(ROOT, "data", "DRIX08-D20260930-T145130.raw")
-DEFAULT_PDF = os.path.join(HERE, "ek80_psd_walkthrough.pdf")
+DEFAULT_PDF = os.path.join(HERE, "ekPSD_walkthrough.pdf")
 NPERSEG = k.EK80_POINTS   # the default of --nperseg
 NPERSEG_SHORT = 256      # a shorter segment, for comparison
 TINY = np.finfo(float).tiny
@@ -555,12 +555,12 @@ def fig_ek80(F, d, start, offset, offset_nom):
 # Command-line reference
 # --------------------------------------------------------------------------- #
 # For each option: an example command, and what it is for. The help text
-# itself is taken from ek80_psd.build_parser(), so it cannot drift.
+# itself is taken from ekPSD.build_parser(), so it cannot drift.
 OPTION_NOTES = {
-    "rawfile": ("ek80-psd data/file.raw",
+    "rawfile": ("ekPSD data/file.raw",
                 "The one required argument. All channels with complex "
                 "samples are processed and plotted, one axis each."),
-    "nperseg": ("ek80-psd file.raw --nperseg 256",
+    "nperseg": ("ekPSD file.raw --nperseg 256",
                 "Sets the trade-off between frequency resolution and "
                 "averaging: the bin spacing is $f_s/\\mathrm{nperseg}$. "
                 "The default of 1000 matches the resolution of the EK80 "
@@ -568,70 +568,70 @@ OPTION_NOTES = {
                 "average from the same data and a narrower confidence "
                 "interval, but blurs narrowband lines "
                 "(Section~\\ref{sec:welch})."),
-    "noverlap": ("ek80-psd file.raw --nperseg 512 --noverlap 0",
+    "noverlap": ("ekPSD file.raw --nperseg 512 --noverlap 0",
                  "Overlap gives more segments from the same samples, but "
                  "overlapping segments are correlated, so the degrees of "
                  "freedom grow more slowly than N "
                  "(Section~\\ref{sec:ci})."),
-    "window": ("ek80-psd file.raw --window blackmanharris",
+    "window": ("ekPSD file.raw --window blackmanharris",
                "Any window name accepted by \\texttt{scipy.signal.get\\_window}. "
                "A window with lower side lobes reduces leakage from strong "
                "lines at the cost of a wider main lobe. The overlap "
                "correction of the degrees of freedom uses the chosen window."),
-    "n_windows": ("ek80-psd file.raw --n-windows 500 --csv psd.csv",
+    "n_windows": ("ekPSD file.raw --n-windows 500 --csv psd.csv",
                   "Averages exactly N segments, the first N in ping order, "
                   "so that spectra from different files have the same "
                   "statistical uncertainty. N is shown in the plot titles "
                   "(Section~\\ref{sec:ci})."),
-    "confidence": ("ek80-psd file.raw --confidence 0.99",
+    "confidence": ("ekPSD file.raw --confidence 0.99",
                    "The probability that the shaded interval contains the "
                    "true PSD (Section~\\ref{sec:ci})."),
-    "min_sample": ("ek80-psd file.raw --min-sample 2000",
+    "min_sample": ("ekPSD file.raw --min-sample 2000",
                    "Starts later in range than the detected burst end, for "
                    "example to skip a near-field echo. The later of this "
                    "value and the burst end is used "
                    "(Section~\\ref{sec:burst})."),
-    "max_sample": ("ek80-psd file.raw --min-sample 500 --max-sample 20000",
+    "max_sample": ("ekPSD file.raw --min-sample 500 --max-sample 20000",
                    "Ends the analysis window in range, for example before "
                    "the bottom echo of an active-mode ping."),
-    "beam_combine": ("ek80-psd file.raw --beam-combine each",
+    "beam_combine": ("ekPSD file.raw --beam-combine each",
                      "How the sectors of a split-beam transducer are combined "
                      "(Section~\\ref{sec:sectors})."),
-    "units": ("ek80-psd file.raw --units watts",
+    "units": ("ekPSD file.raw --units watts",
               "Which of the three levels of Sections~\\ref{sec:watts} and "
               "\\ref{sec:upa} is plotted and reported."),
-    "z_transducer": ("ek80-psd file.raw --units watts --z-transducer 60",
+    "z_transducer": ("ekPSD file.raw --units watts --z-transducer 60",
                      "Overrides the transducer impedance $z_{td}$ in "
                      "Eq.~\\eqref{eq:power} (Section~\\ref{sec:watts})."),
-    "sound_speed": ("ek80-psd file.raw --sound-speed 1490",
+    "sound_speed": ("ekPSD file.raw --sound-speed 1490",
                     "Overrides $c$ in the conversion to pressure "
                     "(Section~\\ref{sec:upa})."),
-    "rho": ("ek80-psd file.raw --rho 1000",
+    "rho": ("ekPSD file.raw --rho 1000",
             "The water density $\\rho$ in the conversion to pressure; use "
             "about 1000 for fresh water (Section~\\ref{sec:upa})."),
-    "cw_noise_bandwidth": ("ek80-psd file.raw --cw-noise-bandwidth 1000",
+    "cw_noise_bandwidth": ("ekPSD file.raw --cw-noise-bandwidth 1000",
                            "The width of the band around the nominal "
                            "frequency used for CW band noise "
                            "(Section~\\ref{sec:summary})."),
-    "ek80_display": ("ek80-psd file.raw --ek80-display",
+    "ek80_display": ("ekPSD file.raw --ek80-display",
                      "Reproduces the conventions of the EK80 software's "
                      "Diagnostics $\\rightarrow$ Noise tab, for "
                      "comparison with it "
                      "(Section~\\ref{sec:ek80})."),
-    "keep_pulse": ("ek80-psd file.raw --keep-pulse",
+    "keep_pulse": ("ekPSD file.raw --keep-pulse",
                    "Turns off the burst exclusion of "
                    "Section~\\ref{sec:burst}; the burst then dominates the "
                    "PSD."),
-    "show_filter": ("ek80-psd file.raw --show-filter",
+    "show_filter": ("ekPSD file.raw --show-filter",
                     "Overlays the receiver filter response "
                     "(Section~\\ref{sec:filter})."),
-    "csv": ("ek80-psd file.raw --csv psd.csv --no-show",
+    "csv": ("ekPSD file.raw --csv psd.csv --no-show",
             "Writes the plotted values to a CSV file "
             "(Section~\\ref{sec:output})."),
-    "out": ("ek80-psd file.raw --out psd.png",
+    "out": ("ekPSD file.raw --out psd.png",
             "Saves the figure; the format follows the file extension "
             "(png, pdf, svg, ...)."),
-    "no_show": ("ek80-psd file.raw --out psd.png --no-show",
+    "no_show": ("ekPSD file.raw --out psd.png --no-show",
                 "For batch use: does not open a plot window."),
 }
 
@@ -680,10 +680,10 @@ PREAMBLE = r"""\documentclass[10pt]{article}
 \setlength{\parskip}{0.5em}
 \setlength{\parindent}{0pt}
 \newcommand{\codestep}[1]{\par{\small\itshape Code: #1 in
-  \texttt{main()} of \texttt{ek80\_psd.py}.}\par}
+  \texttt{main()} of \texttt{ekPSD.py}.}\par}
 \newcommand{\fig}[2]{\begin{figure}[H]\centering
   \includegraphics[width=\linewidth]{#1}\caption{#2}\end{figure}}
-\title{How \texttt{ek80-psd} computes a noise spectrum\\
+\title{How \texttt{ekPSD} computes a noise spectrum\\
   \large A step-by-step illustration}
 \author{Generated by \texttt{docs/make\_walkthrough.py}}
 \date{\vspace{-1.5em}}
@@ -707,7 +707,7 @@ def build_document(raw, want, outdir):
     # ---------------------------------------------------------- intro
     T.append(fill(r"""
 \section*{About this document}
-This document follows the processing in \texttt{ek80\_psd.py} one step at a
+This document follows the processing in \texttt{ekPSD.py} one step at a
 time. Each step is run on channel \texttt{<<ch>>} of
 \texttt{<<raw>>}, and the plots show the intermediate results.
 Figure~\ref{fig:flow} shows the chain: the samples pass down the centre
@@ -723,7 +723,7 @@ example. The document is regenerated with
 
 \begin{figure}[H]\centering
 \includegraphics[width=0.92\linewidth]{<<flow>>}
-\caption{The processing chain of \texttt{ek80-psd}, with section numbers.}
+\caption{The processing chain of \texttt{ekPSD}, with section numbers.}
 \label{fig:flow}\end{figure}
 
 \newpage
@@ -766,7 +766,7 @@ sector (four for a split-beam transducer). Power and angle samples can be
 derived from complex samples (the power from their magnitude, the split-beam
 angles from the phase differences between sectors), but not the reverse: the
 phase, and with it the spectrum within the receiver band, is lost.
-\texttt{ek80-psd} therefore requires complex samples, which echopype stores as
+\texttt{ekPSD} therefore requires complex samples, which echopype stores as
 \texttt{backscatter\_r} and \texttt{backscatter\_i}. The script processes every
 beam group in turn (\texttt{iter\_beam\_groups}) and skips, with a message, any
 group without complex samples (\texttt{get\_complex}).
@@ -1283,7 +1283,7 @@ combination.}
     # ---------------------------------------------------------- final output
     out_png = os.path.join(outdir, "final.pdf")
     out_csv = os.path.join(outdir, "psd.csv")
-    print("Running ek80-psd for the final figure ...")
+    print("Running ekPSD for the final figure ...")
     with contextlib.redirect_stdout(io.StringIO()):
         # Run from the repository root with a relative path, so that the
         # figure title does not contain the user's directories.
@@ -1307,7 +1307,7 @@ Finally the script prints the noise values, plots one axis per channel and,
 with \texttt{--csv}, writes the plotted values. Figure~\ref{fig:final} is
 the output of
 \begin{verbatim}
-ek80-psd <<raw>> --show-filter --csv psd.csv
+ekPSD <<raw>> --show-filter --csv psd.csv
 \end{verbatim}
 The right-hand axis gives the PSD in dB re 1 W/Hz when the conversion is a
 single offset. The CSV file has one row per channel and frequency; its first
@@ -1321,7 +1321,7 @@ without \texttt{--show-filter}), and, on every row, the unit, $N$, $\nu$, the
 confidence level, nperseg, noverlap, the window and the sector combination.
 
 \begin{figure}[H]\centering\includegraphics[width=\linewidth]{final.pdf}
-\caption{Output of \texttt{ek80-psd} for all channels of the file.}
+\caption{Output of \texttt{ekPSD} for all channels of the file.}
 \label{fig:final}\end{figure}
 """, raw=os.path.relpath(raw, ROOT), head=head))
 
@@ -1329,7 +1329,7 @@ confidence level, nperseg, noverlap, the window and the sector combination.
     T.append(r"""
 \section{Command-line options}
 \label{sec:options}
-Each entry gives the help text printed by \texttt{ek80-psd --help}, a note on
+Each entry gives the help text printed by \texttt{ekPSD --help}, a note on
 when to use the option, and an example.
 
 """ + option_reference())
@@ -1377,7 +1377,7 @@ def main():
                     help="Part of the name of the channel to illustrate "
                          "(default: the first channel).")
     ap.add_argument("--out", default=DEFAULT_PDF,
-                    help="The PDF to write (default docs/ek80_psd_walkthrough.pdf).")
+                    help="The PDF to write (default docs/ekPSD_walkthrough.pdf).")
     ap.add_argument("--keep-build", default=None,
                     help="Build in this directory and keep the LaTeX source "
                          "and figures (default: a temporary directory).")

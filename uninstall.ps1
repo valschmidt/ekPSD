@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Removes ek80-psd and ek80-scan, as installed by install.ps1, from Windows.
+    Removes ekPSD and ekScan, as installed by install.ps1, from Windows.
 
 .DESCRIPTION
     Run it from PowerShell with:
@@ -11,7 +11,7 @@
 
         powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 
-    By default it removes only ek80-psd and ek80-scan, with the packages installed for them. uv, and the
+    By default it removes only ekPSD and ekScan, with the packages installed for them. uv, and the
     copy of Python that uv installed, are kept, because other programs may use them.
 
 .PARAMETER All
@@ -25,7 +25,7 @@ param(
     [switch]$All
 )
 
-function Uninstall-Ek80Psd {
+function Uninstall-EkPSD {
     $ErrorActionPreference = 'Stop'
 
     function Update-SessionPath {
@@ -33,33 +33,33 @@ function Uninstall-Ek80Psd {
                     [Environment]::GetEnvironmentVariable('Path', 'User')
     }
 
-    Write-Host "Uninstalling ek80-psd" -ForegroundColor Cyan
+    Write-Host "Uninstalling ekPSD" -ForegroundColor Cyan
 
     Update-SessionPath
     $found = Get-Command uv -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($found) { $uv = $found.Source }
     elseif (Test-Path "$HOME\.local\bin\uv.exe") { $uv = "$HOME\.local\bin\uv.exe" }
     else {
-        Write-Host "uv isn't installed, so ek80-psd can't be either. Nothing to do."
+        Write-Host "uv isn't installed, so ekPSD can't be either. Nothing to do."
         return
     }
 
-    # 1. ek80-psd and ek80-scan, with their packages.
-    if (Get-Process -Name ek80-psd, ek80-scan -ErrorAction SilentlyContinue) {
-        throw "ek80-psd or ek80-scan is running. Close it (close its plot window, or press Ctrl-C), then run this again."
+    # 1. ekPSD and ekScan, with their packages.
+    if (Get-Process -Name ekPSD, ekScan -ErrorAction SilentlyContinue) {
+        throw "ekPSD or ekScan is running. Close it (close its plot window, or press Ctrl-C), then run this again."
     }
     $tools = (& $uv tool list 2>$null) -join "`n"
-    if ($tools -match '(?m)^ek80-psd\b') {
-        & $uv tool uninstall ek80-psd
-        if ($LASTEXITCODE -ne 0) { throw "uv tool uninstall ek80-psd failed (exit code $LASTEXITCODE)" }
-        Write-Host "Removed ek80-psd and ek80-scan."
+    if ($tools -match '(?m)^ekPSD\b') {
+        & $uv tool uninstall ekPSD
+        if ($LASTEXITCODE -ne 0) { throw "uv tool uninstall ekPSD failed (exit code $LASTEXITCODE)" }
+        Write-Host "Removed ekPSD and ekScan."
     } else {
-        Write-Host "ek80-psd isn't installed with uv; nothing to remove."
+        Write-Host "ekPSD isn't installed with uv; nothing to remove."
     }
 
     if (-not $All) {
         Write-Host ""
-        Write-Host "ek80-psd is uninstalled." -ForegroundColor Green
+        Write-Host "ekPSD is uninstalled." -ForegroundColor Green
         Write-Host "uv and its copy of Python were kept. To remove them too, run this script with -All."
         return
     }
@@ -106,11 +106,11 @@ function Uninstall-Ek80Psd {
     }
 
     Write-Host ""
-    Write-Host "ek80-psd and uv are uninstalled." -ForegroundColor Green
+    Write-Host "ekPSD and uv are uninstalled." -ForegroundColor Green
 }
 
 try {
-    Uninstall-Ek80Psd
+    Uninstall-EkPSD
 } catch {
     # Not exit: when run with "irm ... | iex", exit would close the user's PowerShell window.
     Write-Host "Uninstalling failed: $($_.Exception.Message)" -ForegroundColor Red

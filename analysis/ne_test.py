@@ -19,7 +19,7 @@ Run the script from the project root.
 """
 import echopype as ep, numpy as np
 import echopype.calibrate.ek80_complex as e
-import ek80_psd as m
+import ekPSD as m
 ed = ep.open_raw("data/DRIX08-D20260930-T145130.raw", sonar_model="EK80")
 vend = ed["Vendor_specific"]; beam = ed["Sonar/Beam_group1"]
 coeff = e.get_filter_coeff(vend)

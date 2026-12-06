@@ -8,7 +8,7 @@ recorded in passive mode with LFM pulses: an ES200-7C sweeping 160 to
 260 kHz and an ES70-18CD sweeping 55 to 90 kHz.
 
 Run the scripts from the project root, for example with
-`python analysis/spec_test.py`. They import `ek80_psd`, which is installed
+`python analysis/spec_test.py`. They import `ekPSD`, which is installed
 by `pip install -e .`, and the helper functions in echopype's
 `echopype.calibrate.ek80_complex` module. Equation numbers below refer to
 the published version of Andersen et al. (2024), listed under References.
@@ -18,8 +18,8 @@ the published version of Andersen et al. (2024), listed under References.
 | `noise_test.py`, `noise_test.png` | This script compares three Welch PSDs of the ES200 sector-mean samples: one of the whole record, one of the first 2000 samples and one of the last 100,000 samples. The first roughly 200 samples of every ping contain a burst that is about 107 dB above the rest of the record, and this burst dominates the PSD of the whole record. The PSD of the last 100,000 samples is noise, and its shape matches the combined power response of the two receiver filter stages stored in the file. |
 | `ne_test.py` | This script tests several ways of averaging the pulse-compressed received power (Eqs. 7, 8 and 13) against the single-value Noise Estimate that the EK80 software displayed. |
 | `spec_test.py`, `spec_test.png` | This script reproduces the EK80 noise spectrum by applying Eqs. 21 to 24 to segments of noise. The red crosses in the figure are values read by eye from screenshots of the EK80 display. |
-| `psd_example.png` | This is the output of `ek80-psd --skip-pulse --show-filter` for the example file. |
-| `pulse_end_plots.py`, `pulse_end_DRIX08-*.png` | This script illustrates `ek80_psd.pulse_end_sample()` on six files, which cover passive and active pings, CW and LFM pulses and pulse durations from 0.512 to 8.192 ms. For each channel, it plots the power averaged over pings and sectors against time from the start of the ping, with the samples that the PSD keeps drawn in orange over the full record in grey. In the passive files, the detected end falls just after the start-of-ping burst drops to the noise floor. In the active files, it falls partway down the decaying reverberation, so the samples kept still contain reverberation 10 to 15 dB above the noise floor. Five of the files are on `/Volumes/ASV_03`, which must be mounted. |
+| `psd_example.png` | This is the output of `ekPSD --skip-pulse --show-filter` for the example file. |
+| `pulse_end_plots.py`, `pulse_end_DRIX08-*.png` | This script illustrates `ekPSD.pulse_end_sample()` on six files, which cover passive and active pings, CW and LFM pulses and pulse durations from 0.512 to 8.192 ms. For each channel, it plots the power averaged over pings and sectors against time from the start of the ping, with the samples that the PSD keeps drawn in orange over the full record in grey. In the passive files, the detected end falls just after the start-of-ping burst drops to the noise floor. In the active files, it falls partway down the decaying reverberation, so the samples kept still contain reverberation 10 to 15 dB above the noise floor. Five of the files are on `/Volumes/ASV_03`, which must be mounted. |
 
 ## Current EK80 software: Diagnostics → Noise tab reproduced through the REST interface (2026-10-06)
 
@@ -35,10 +35,10 @@ NoiseDatagram, defined in `sounder.proto`, which is copied from
 | `ek80_rest_noise.py` | This script creates a noise-spectrum subscription for each channel, a ZeroMQ communication endpoint and the links between them, receives the NoiseDatagram messages, saves them to a JSON-lines file, and deletes the subscriptions and the endpoint when it ends. It needs the EK80 software in Replay or Normal mode, with Enable Web Api, Remote Control and Data Subscription set to Client PC on LAN on the Web API Configuration page of the Installation dialog box, and the playback running when the subscriptions are created. |
 | `ek80proto/` | `sounder.proto` converted to UTF-8 and `sounder_pb2.py` generated from it with `protoc --python_out=. sounder.proto`. |
 | `rest_noise_DRIX08-D20240628-T011251.jsonl` | The datagrams received for seven pings of each channel of `DRIX08-D20240628-T011251.raw` (ES200-7C and ES70-18CD, passive, LFM 4.096 ms), with a range window of 10 to 160 m. |
-| `compare_rest.py`, `rest_compare.png` | This script compares the received spectra with `ek80_psd` for the same pings and the same samples, and plots three spectra for each channel: the software's spectrum; the script's PSD per hertz, L_Hz, computed with the software's processing as far as it is known (1000-sample Hann segments, the mean of the sector power spectra and the nominal gain); and the same PSD converted to power per spectral point, L_EK80 = L_Hz + 10*log10(fs/1000), where fs/1000 is the spacing of the software's 1000 spectral points. The two script curves differ only by that correction. |
+| `compare_rest.py`, `rest_compare.png` | This script compares the received spectra with `ekPSD` for the same pings and the same samples, and plots three spectra for each channel: the software's spectrum; the script's PSD per hertz, L_Hz, computed with the software's processing as far as it is known (1000-sample Hann segments, the mean of the sector power spectra and the nominal gain); and the same PSD converted to power per spectral point, L_EK80 = L_Hz + 10*log10(fs/1000), where fs/1000 is the spacing of the software's 1000 spectral points. The two script curves differ only by that correction. |
 
 The comparison showed that the Diagnostics → Noise tab differs from a per-hertz PSD in
-four ways, all of which `ek80_psd.py --ek80-display` now applies:
+four ways, all of which `ekPSD.py --ek80-display` now applies:
 
 1. Each spectrum has 1000 points over one sample-rate width, so the points
    are Delta_f = fs/1000 apart, and its levels are power per spectral point
@@ -66,7 +66,7 @@ With these conventions, the software's levels exceed the script's by a
 constant +2.7 dB for the ES200-7C and +0.8 dB for the ES70-18CD, across the
 whole spectrum and from ping to ping. The cause of these remaining
 differences has not been found. The software also computes each spectrum
-from a single ping, whereas `ek80_psd.py` averages over all pings.
+from a single ping, whereas `ekPSD.py` averages over all pings.
 
 The sections below describe the earlier analysis of the 2024 version of the
 EK80 software, which displayed a different noise spectrum and a "Noise

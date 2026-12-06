@@ -22,7 +22,7 @@ import echopype as ep
 import echopype.calibrate.ek80_complex as e
 import numpy as np
 
-import ek80_psd as m
+import ekPSD as m
 
 Z_TD = 75.0
 

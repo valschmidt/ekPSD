@@ -1,6 +1,6 @@
 """
 Compare the noise spectra that the EK80 software published through its REST
-noise-spectrum subscription with the spectra computed by ek80_psd.py for the
+noise-spectrum subscription with the spectra computed by ekPSD.py for the
 same pings and the same samples, and plot three spectra per channel:
 
   1. "EK80 software": the spectrum in the NoiseDatagram, with its 1000 points
@@ -8,7 +8,7 @@ same pings and the same samples, and plot three spectra per channel:
      labels it dB re 1 uPa/sqrt(Hz); the comparison shows that it is power
      per spectral point, in dB re 1 uPa, with the points Delta_f = fs/1000
      apart.
-  2. "ek80_psd": L_Hz(f), the script's PSD in dB re 1 uPa/sqrt(Hz), computed
+  2. "ekPSD": L_Hz(f), the script's PSD in dB re 1 uPa/sqrt(Hz), computed
      to match the
      software's processing as closely as is known: the same ping; the same
      samples, between the start and total range reported in the datagram;
@@ -18,7 +18,7 @@ same pings and the same samples, and plot three spectra per channel:
      N_u = 1; the received power of [A24] Eq. 13 with z_td = 75 ohm; and
      the nominal gain with the (f/f_n)^2 scaling, even for a channel with a
      calibration table.
-  3. "ek80_psd + 10*log10(fs/1000)": the same PSD converted to power per
+  3. "ekPSD + 10*log10(fs/1000)": the same PSD converted to power per
      spectral point, in dB re 1 uPa, as the EK80 Diagnostics -> Noise tab reports it:
 
          L_EK80(f) = L_Hz(f) + 10*log10(Delta_f),   Delta_f = fs / 1000,
@@ -26,7 +26,7 @@ same pings and the same samples, and plot three spectra per channel:
      where fs is the sample rate of the recorded samples and Delta_f is the
      spacing of the 1000 spectral points. This is the only
      difference between curves 2 and 3, and it is what
-     ek80_psd.py --ek80-display reports.
+     ekPSD.py --ek80-display reports.
 
 For each ping in the JSON-lines file written by ek80_rest_noise.py, the script
 finds the ping with the same time in the .raw file. It prints the in-band
@@ -49,7 +49,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import ek80_psd as m  # noqa: E402
+import ekPSD as m  # noqa: E402
 
 RAW, JSONL = sys.argv[1], sys.argv[2]
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rest_compare.png")
@@ -88,7 +88,7 @@ for ax, ch in zip(axes[:, 0], channels):
     def level(k, i0, i1, nperseg, combine, use_cal=True):
         """Return (frequency, PSD in dB re 1 uPa/sqrt(Hz)) for ping k, samples i0:i1.
 
-        The defaults of the call below are those described in the ek80_psd
+        The defaults of the call below are those described in the ekPSD
         README; the arguments are kept so that alternatives can be tested.
         """
         f, psd = m.channel_psd(x[k:k + 1], fs, nperseg, None, "hann", i0, i1, combine)
@@ -142,9 +142,9 @@ for ax, ch in zip(axes[:, 0], channels):
             label=f"EK80 software: dB re 1 $\\mu$Pa per spectral point, $\\Delta f$ = {df} "
                   f"(labelled dB re 1 $\\mu$Pa/$\\sqrt{{Hz}}$)")
     ax.plot(f1 / 1e3, L_hz, lw=0.9, color="tab:blue",
-            label="ek80_psd: dB re 1 $\\mu$Pa/$\\sqrt{Hz}$")
+            label="ekPSD: dB re 1 $\\mu$Pa/$\\sqrt{Hz}$")
     ax.plot(f2 / 1e3, L_ek, lw=0.9, ls="--", color="tab:green",
-            label=f"ek80_psd + 10$\\log_{{10}}$($f_s$/1000) = {bin_db:+.2f} dB: "
+            label=f"ekPSD + 10$\\log_{{10}}$($f_s$/1000) = {bin_db:+.2f} dB: "
                   f"dB re 1 $\\mu$Pa per spectral point, $\\Delta f$ = {df}")
     ax.set_xlim(f_sw[0] / 1e3, f_sw[-1] / 1e3)
     ax.set_title(f"{name}, ping {pn} ({str(times[k])[11:19]} UTC), {r['start_range']:g}-"

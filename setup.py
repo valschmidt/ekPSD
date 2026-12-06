@@ -1,7 +1,7 @@
 from setuptools import setup
 
 setup(
-    name="ek80-psd",
+    name="ekPSD",
     version="0.1.0",
     description="Extract complex samples from Simrad EK80 .raw files and "
                 "compute/plot a Welch power spectral density per channel",
@@ -9,7 +9,7 @@ setup(
     license="BSD-3-Clause",
     long_description=open("README.md", encoding="utf-8").read(),
     long_description_content_type="text/markdown",
-    py_modules=["ek80_psd", "ek80_scan"],
+    py_modules=["ekPSD", "ekScan"],
     python_requires=">=3.9",
     install_requires=[
         "echopype",
@@ -19,8 +19,8 @@ setup(
     ],
     entry_points={
         "console_scripts": [
-            "ek80-psd=ek80_psd:main",
-            "ek80-scan=ek80_scan:main",
+            "ekPSD=ekPSD:main",
+            "ekScan=ekScan:main",
         ],
     },
     classifiers=[
