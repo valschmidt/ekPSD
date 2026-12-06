@@ -25,8 +25,8 @@ Usage:
     ekPSD file.raw --units watts
     ekPSD file.raw --n-windows 500 --csv psd.csv
 
-References (copies in docs/; equation numbers refer to the published
-version of [A24]):
+References (copies of [A24], [LK16], [KM] and [KI] are in docs/; equation
+numbers refer to the published version of [A24]):
     [A24]  Andersen et al. (2024), Methods in Ecology and Evolution 15(2),
            317-328. doi:10.1111/2041-210X.14261
     [LK16] Lunde and Korneliussen (2016), J. Mar. Sci. Eng. 4(3), 43.

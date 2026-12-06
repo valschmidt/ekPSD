@@ -169,8 +169,8 @@ Usage:
     ekPSD file.raw --units watts
     ekPSD file.raw --n-windows 500 --csv psd.csv
 
-References (copies in docs/; equation numbers refer to the published
-version of [A24]):
+References (copies of [A24], [LK16], [KM] and [KI] are in docs/; equation
+numbers refer to the published version of [A24]):
     [A24]  Andersen et al. (2024), Methods in Ecology and Evolution 15(2),
            317-328. doi:10.1111/2041-210X.14261
     [LK16] Lunde and Korneliussen (2016), J. Mar. Sci. Eng. 4(3), 43.
@@ -347,7 +347,7 @@ options:
 
 Equation numbers refer to the published version of [A24], which differ from
 those of its arXiv preprint (arXiv:2104.07248). The references are listed at
-the end of this file, and copies are in `docs/`.
+the end of this file.
 
 ## Output
 
@@ -670,8 +670,8 @@ sample rate, so they are useful only for comparison with the EK80 software.
 
 ## References
 
-Copies of these documents are in `docs/`; `docs/README.md` lists what each
-is used for.
+Copies of [A24], [LK16] (both CC BY 4.0), [KM] and [KI] are in `docs/`;
+`docs/README.md` lists what each document is used for.
 
 * **[A24]** Andersen, L. N., Chu, D., Handegard, N. O., Heimvoll, H.,
   Korneliussen, R., Macaulay, G. J., Ona, E., Patel, R., and Pedersen, G.
