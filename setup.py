@@ -7,7 +7,7 @@ setup(
                 "compute/plot a Welch power spectral density per channel",
     author="Val E. Schmidt",
     license="BSD-3-Clause",
-    long_description=open("README.md").read(),
+    long_description=open("README.md", encoding="utf-8").read(),
     long_description_content_type="text/markdown",
     py_modules=["ek80_psd", "ek80_scan"],
     python_requires=">=3.9",

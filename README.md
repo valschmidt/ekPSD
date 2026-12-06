@@ -27,12 +27,63 @@ example for every option, see the walkthrough
 
 ## Installation
 
+### Windows
+
+In PowerShell, run
+
+```powershell
+irm https://raw.githubusercontent.com/valschmidt/ekPSD/main/install.ps1 | iex
+```
+
+This runs [install.ps1](install.ps1), which installs
+[uv](https://docs.astral.sh/uv/) (a Python package manager) if you don't have
+it, and uses it to install `ek80-psd` and `ek80-scan` with their own copy of
+Python and of the packages they need. Everything is installed for your user
+account only, so you don't need administrator rights, and it doesn't touch any
+other Python on the computer. Then, in a **new** PowerShell window, type
+`ek80-psd --help`, or `ek80-psd C:\path\to\file.raw`.
+
+**Updating:** run the same `irm ... | iex` command again.
+
+**Uninstalling:** run
+
+```powershell
+irm https://raw.githubusercontent.com/valschmidt/ekPSD/main/uninstall.ps1 | iex
+```
+
+[uninstall.ps1](uninstall.ps1) removes `ek80-psd` and `ek80-scan` and the
+packages installed for them (it runs `uv tool uninstall ek80-psd`). It keeps
+uv, and the copy of Python that uv installed, because other programs may use
+them. To remove those too, run it with `-All`:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/valschmidt/ekPSD/main/uninstall.ps1))) -All
+```
+
+With `-All` it also removes uv, every copy of Python that uv installed, and
+uv's download cache, and takes uv's folder (`%USERPROFILE%\.local\bin`) off
+the PATH when it is empty. It does this only if no other program is
+installed with uv (`uv tool list`), and only if uv was installed by
+`install.ps1`; otherwise it leaves uv alone and says why. Any Python
+environments you made yourself with uv's copies of Python will stop working.
+
+**Testing changes to the installer:** from a copy of the repository, run
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Source .
+powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
+```
+
+`-Source` takes a folder holding the code, or a URL of a zip archive of it.
+
+### Linux, macOS, or an existing Python environment
+
 ```sh
 pip install -e .
 ```
 
 This installs the `ek80-psd` and `ek80-scan` commands, together with
-echopype, NumPy, SciPy and Matplotlib.
+echopype, NumPy, SciPy and Matplotlib. `pip uninstall ek80-psd` removes them.
 
 ## Examples
 
@@ -286,6 +337,7 @@ options:
 | `ek80_psd.py` | The `ek80-psd` command. |
 | `ek80_scan.py` | The `ek80-scan` command. Its docstring describes how the scanner reads the datagrams. |
 | `analysis/` | Exploratory scripts used to work out how the EK80 software computes its noise spectrum, including the comparison with the spectra published through its REST interface. See `analysis/README.md`. |
+| `install.ps1`, `uninstall.ps1` | Install and remove `ek80-psd` and `ek80-scan` on Windows with uv (see [Installation](#windows)). |
 | `docs/` | Copies of the cited references and the EK80 `sounder.proto` (see `docs/README.md`), and [`ek80_psd_walkthrough.pdf`](docs/ek80_psd_walkthrough.pdf), a step-by-step illustration of the processing with plots and a reference for every option, built by `python docs/make_walkthrough.py` (needs pdflatex). |
 | `data/` | Example `.raw` files (not tracked by git). |
 
