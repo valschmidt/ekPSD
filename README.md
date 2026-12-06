@@ -6,7 +6,7 @@ echosounder, typically operated in passive mode.
 * **`ek80-psd`** computes and plots the Welch power spectral density (PSD)
   of the complex samples in an EK80 `.raw` file, one plot per channel. It
   reports the PSD in dB re 1 µPa/√Hz and reproduces the three summary values
-  on the Noise page of the EK80 software.
+  on the Diagnostics → Noise tab of the EK80 software.
 * **`ek80-scan`** scans a directory tree of `.raw` files and reports which
   files contain passive-mode pings, and the range to which each channel was
   recorded.
@@ -16,8 +16,14 @@ echosounder, typically operated in passive mode.
 *Output of `ek80-psd data/DRIX08-D20260930-T145130.raw --show-filter` for
 an ES200-7C (160–260 kHz) and an ES70-18CD (55–90 kHz), both recorded in
 passive mode with LFM pulses. The dashed line is the combined response of
-the two receiver filter stages stored in the file. The right-hand axis gives
-the same PSD in dB re 1 W/Hz.*
+the two receiver filter stages stored in the file, and the shaded band, too
+narrow to see at this scale, is the 95% confidence interval. The right-hand
+axis gives the same PSD in dB re 1 W/Hz.*
+
+For a step-by-step illustration of how `ek80-psd` computes these plots,
+with a figure at each step, the equations from the references, and an
+example for every option, see the walkthrough
+[docs/ek80_psd_walkthrough.pdf](docs/ek80_psd_walkthrough.pdf).
 
 ## Installation
 
@@ -40,7 +46,8 @@ ek80-psd file.raw --show-filter --out psd.png
 # Include the burst at the start of each ping, which is excluded by default.
 ek80-psd file.raw --keep-pulse
 
-# Report the spectrum and noise values with the conventions of the EK80 Noise page.
+# Report the spectrum and noise values with the conventions of the EK80
+# Diagnostics → Noise tab.
 ek80-psd file.raw --ek80-display
 
 # Use 512-sample Welch segments and only range samples 500 to 19999.
@@ -48,6 +55,13 @@ ek80-psd file.raw --nperseg 512 --min-sample 500 --max-sample 20000
 
 # Plot the PSD in dB re 1 W/Hz into a matched load instead of acoustic units.
 ek80-psd file.raw --units watts
+
+# Average exactly 500 Welch segments, for comparison with other files at the
+# same N, and write the plotted values to psd.csv.
+ek80-psd file.raw --n-windows 500 --csv psd.csv
+
+# Shade a 99% confidence interval around the PSD instead of the default 95%.
+ek80-psd file.raw --confidence 0.99
 
 # List the .raw files under /path/to/data that contain passive-mode pings.
 ek80-scan /path/to/data
@@ -70,12 +84,14 @@ The full output of `--help` for each command follows.
 
 ```text
 usage: ek80-psd [-h] [--nperseg NPERSEG] [--noverlap NOVERLAP]
-                [--window WINDOW] [--min-sample MIN_SAMPLE]
+                [--window WINDOW] [--n-windows N_WINDOWS]
+                [--confidence CONFIDENCE] [--min-sample MIN_SAMPLE]
                 [--max-sample MAX_SAMPLE] [--beam-combine {mean,sum,each}]
                 [--units {upa,watts,relative}] [--z-transducer Z_TRANSDUCER]
                 [--sound-speed SOUND_SPEED] [--rho RHO]
                 [--cw-noise-bandwidth CW_NOISE_BANDWIDTH] [--ek80-display]
-                [--keep-pulse] [--show-filter] [--out OUT] [--no-show]
+                [--keep-pulse] [--show-filter] [--out OUT] [--csv CSV]
+                [--no-show]
                 rawfile
 
 Compute and plot the Welch power spectral density (PSD) of the complex
@@ -85,10 +101,10 @@ echosounder in passive mode.
 
 By default, the PSD is given in dB re 1 uPa/sqrt(Hz), converted with a
 receive sensitivity derived from the transducer gain, and the script prints
-the three noise summary values of the EK80 Noise page (Mean noise level,
-Estimated noise floor and CW band noise). README.md describes the method
-in full: the frequency axis, the exclusion of the transmit pulse, the
-conversion to received power and to acoustic level, the summary values,
+the three noise summary values of the EK80 Diagnostics -> Noise tab (Mean
+noise level, Estimated noise floor and CW band noise). README.md describes
+the method in full: the frequency axis, the exclusion of the transmit pulse,
+the conversion to received power and to acoustic level, the summary values,
 and the conventions applied by --ek80-display.
 
 Requirements:
@@ -101,6 +117,7 @@ Usage:
     ek80-psd file.raw --ek80-display
     ek80-psd file.raw --nperseg 512 --min-sample 500 --max-sample 20000
     ek80-psd file.raw --units watts
+    ek80-psd file.raw --n-windows 500 --csv psd.csv
 
 References (copies in docs/; equation numbers refer to the published
 version of [A24]):
@@ -108,6 +125,10 @@ version of [A24]):
            317-328. doi:10.1111/2041-210X.14261
     [LK16] Lunde and Korneliussen (2016), J. Mar. Sci. Eng. 4(3), 43.
            doi:10.3390/jmse4030043
+    [W67]  Welch (1967), IEEE Trans. Audio Electroacoust. 15(2), 70-73.
+           doi:10.1109/TAU.1967.1161901
+    [PW93] Percival and Walden (1993), Spectral Analysis for Physical
+           Applications, Cambridge University Press.
     [KM]   Kongsberg, Simrad EK80 Reference Manual, 395234/M.
     [KI]   Kongsberg, Simrad EK80 Interface Specifications, 463229/F.
 
@@ -119,12 +140,24 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  --nperseg NPERSEG     The Welch segment length in samples (default 256, or
-                        1000 with --ek80-display).
+  --nperseg NPERSEG     The Welch segment length in samples (default 1000, the
+                        number of points in the EK80 software's noise
+                        spectrum, so that the frequency resolution is the
+                        same, fs/1000).
   --noverlap NOVERLAP   The Welch segment overlap in samples (default
                         nperseg/2).
   --window WINDOW       The Welch window, as named by scipy.signal (default
                         hann).
+  --n-windows N_WINDOWS
+                        The number of Welch segments (windows) to average,
+                        taken in ping order from the start of the file
+                        (default: every segment in the file). Use the same
+                        value, with the same --nperseg, --noverlap and
+                        --window, to compare files with equal statistical
+                        confidence.
+  --confidence CONFIDENCE
+                        The confidence level of the interval shaded around the
+                        PSD (default 0.95).
   --min-sample MIN_SAMPLE
                         The first range sample to include (default 0).
   --max-sample MAX_SAMPLE
@@ -155,16 +188,19 @@ options:
                         The bandwidth in Hz used for 'CW band noise' (default
                         1/(512 us) = 1953 Hz).
   --ek80-display        Report the PSD and the noise values with the
-                        conventions of the EK80 Noise page: power per spectral
-                        point (the per-hertz level plus 10*log10(fs/1000)),
-                        1000-sample Welch segments, the mean of the sector
-                        power spectra, the nominal gain, and the Mean noise
-                        level over the whole spectrum.
+                        conventions of the EK80 Diagnostics -> Noise tab:
+                        power per spectral point (the per-hertz level plus
+                        10*log10(fs/1000)), the mean of the sector power
+                        spectra, the nominal gain, and the Mean noise level
+                        over the whole spectrum.
   --keep-pulse          Include the burst at the start of each ping in the
                         PSD. By default it is detected and excluded.
   --show-filter         Overlay the combined response of the two receiver
                         filter stages stored in the file.
   --out OUT             Save the figure to this file.
+  --csv CSV             Write the plotted values (frequency, PSD, confidence
+                        limits and, with --show-filter, the scaled filter
+                        response) of every channel to this CSV file.
   --no-show             Do not open a plot window.
 ```
 
@@ -250,7 +286,7 @@ options:
 | `ek80_psd.py` | The `ek80-psd` command. |
 | `ek80_scan.py` | The `ek80-scan` command. Its docstring describes how the scanner reads the datagrams. |
 | `analysis/` | Exploratory scripts used to work out how the EK80 software computes its noise spectrum, including the comparison with the spectra published through its REST interface. See `analysis/README.md`. |
-| `docs/` | Copies of the cited references and the EK80 `sounder.proto`. See `docs/README.md`. |
+| `docs/` | Copies of the cited references and the EK80 `sounder.proto` (see `docs/README.md`), and [`ek80_psd_walkthrough.pdf`](docs/ek80_psd_walkthrough.pdf), a step-by-step illustration of the processing with plots and a reference for every option, built by `python docs/make_walkthrough.py` (needs pdflatex). |
 | `data/` | Example `.raw` files (not tracked by git). |
 
 ---
@@ -266,7 +302,7 @@ the end of this file, and copies are in `docs/`.
 For each channel, the script prints the settings stored in the file
 (channel mode, pulse type, transmit power, pulse duration for CW pulses,
 frequency band and sample rate) followed by the three noise values that the
-Noise page of the EK80 software reports (see
+EK80 software reports on its Diagnostics → Noise tab (see
 [Noise summary values](#noise-summary-values)). It then plots one axis per
 channel, stacked vertically.
 
@@ -313,6 +349,71 @@ sets a later first sample if needed; the later of the two is used. This
 also matches [KM], which states that the EK80 software estimates noise from
 the range after the transmit pulse. `analysis/pulse_end_plots.py`
 illustrates the detection on several files.
+
+## Averaging and confidence interval
+
+The PSD is the mean of the periodograms of Welch segments: each ping (with
+`--beam-combine each`, each ping and sector) is divided into segments of
+`--nperseg` samples that overlap by `--noverlap` samples, and the windowed
+periodogram of every segment is computed. By default, every segment in the
+file is averaged. With `--n-windows N`, only the first N segments, taken in
+ping order from the start of the file, are averaged; if the file has fewer,
+the script prints a warning and uses them all. The number of segments
+averaged is shown as "N = …" in each plot title, and in the figure title when
+it is the same for every channel. Spectra computed with the same N,
+`--nperseg`, `--noverlap`, `--window` and `--beam-combine` have the same
+statistical uncertainty and can be compared directly.
+
+The default segment length is 1000 samples, the number of points in the
+noise spectrum of the EK80 software, so that the bins are fs/1000 apart in
+both and narrowband lines that the software shows also appear in the
+script's plot. A shorter segment (for example `--nperseg 256`) gives about
+1000/256 ≈ 4 times as many segments from the same data, and so a smoother PSD
+with a narrower confidence interval, but its bins are 4 times wider: a line
+narrower than a bin is spread over the bin, so its peak level per hertz
+falls and it may disappear into the noise.
+
+Each plot shades a confidence interval around the PSD (95% by default,
+`--confidence` to change it). For complex, circular Gaussian noise, the
+periodogram of a single segment at each frequency is distributed as
+S·χ²₂/2, so the mean of K independent segments is distributed as
+S·χ²_ν/ν with ν = 2K degrees of freedom. Overlapping segments are
+correlated, which reduces ν. Following [W67] and [PW93], the script
+computes the equivalent degrees of freedom as
+
+```
+nu = 2 K^2 / sum_g [ K_g + 2 * sum_{m=1}^{K_g-1} (K_g - m) * rho(m)^2 ]
+```
+
+where K_g is the number of segments taken from signal g (one signal per
+ping, or per ping and sector with `--beam-combine each`), K is their total,
+and rho(m) = Σ w[n]·w[n + m·step] / Σ w[n]² is the correlation of the window
+w with itself shifted by m segment steps (step = nperseg − noverlap). For a
+Hann window with 50% overlap, ν ≈ 1.9·K. The interval is then
+
+```
+[ nu * S / chi2_nu(1 - a/2),  nu * S / chi2_nu(a/2) ],   a = 1 - confidence
+```
+
+Because the factors multiply S, the interval in dB is the same offset at
+every frequency and in every unit. The script prints N, ν and the interval in
+dB for each channel. The interval accounts only for the random error of the
+spectral estimate. It assumes that the noise is stationary over the
+segments averaged, and that different pings, and with
+`--beam-combine each` different sectors, are independent. Noise that is
+correlated between sectors makes the interval for `each` too narrow. The
+interval does not include the uncertainty in the conversion to W/Hz or to
+µPa/√Hz.
+
+## CSV output
+
+`--csv FILE` writes the values in the plot to a CSV file, one row per
+channel and frequency. The columns are the channel name, the frequency in Hz,
+the PSD and its lower and upper confidence limits in dB in the plotted unit,
+the filter response as plotted (shifted to the PSD level; empty without
+`--show-filter`), and, repeated on every row, the unit, the number of
+segments averaged, ν, the confidence level, nperseg, noverlap, the window and
+the beam combination. The noise summary values are not included.
 
 ## Received electric power (dB re 1 W/Hz)
 
@@ -389,15 +490,16 @@ The result is the on-axis plane-wave pressure that would produce the
 measured power. For a noise field arriving from many directions, the true
 pressure level differs because the beam pattern weights each direction.
 
-The levels from this script are per hertz. The Noise page of the current
-EK80 software reports levels that are per frequency bin, even though it
-labels them dB re 1 µPa/√Hz; see
-[Matching the EK80 Noise page](#matching-the-ek80-noise-page---ek80-display).
+The levels from this script are per hertz. The Diagnostics → Noise tab of
+the current EK80 software reports levels that are per frequency bin, even
+though it labels them dB re 1 µPa/√Hz; see
+[Matching the EK80 Diagnostics → Noise tab](#matching-the-ek80-diagnostics--noise-tab---ek80-display).
 
 ## Noise summary values
 
-[KM] describes the Noise page of the EK80 software, which must be in passive
-mode to show it. For LFM pulses, the page plots the spectrum of the received
+[KM] describes the Diagnostics → Noise tab of the EK80 software (the manual
+calls it the Noise page of the Diagnostics dialog box), which must be in
+passive mode to show it. For LFM pulses, the tab plots the spectrum of the received
 noise, estimated with Welch's method from the echogram range after the
 transmit pulse, compensated for the transducer receive sensitivity and
 bandwidth, and reported in dB re 1 µPa/√Hz. [KM] summarises the spectrum
@@ -436,7 +538,7 @@ pings in the file. The 2024 version of the EK80 software, which was used to
 view the example files, instead displays a "Noise Estimate" and a noise
 spectrum in dB rel 1 W; the script does not reproduce those displays.
 
-## Matching the EK80 Noise page (`--ek80-display`)
+## Matching the EK80 Diagnostics → Noise tab (`--ek80-display`)
 
 The noise spectra of the current EK80 software were obtained exactly
 through its REST noise-spectrum subscription [KI] (NoiseDatagram in the
@@ -489,15 +591,15 @@ With all of these conventions applied, the software's levels were higher
 than the script's by a constant +2.7 dB for the ES200-7C and +0.8 dB for the
 ES70-18CD. The cause of these remaining differences has not been found.
 
-The option `--ek80-display` applies these conventions: it uses Welch
-segments of 1000 samples (unless `--nperseg` is given), so that the
-frequency resolution is fs/1000; it averages the power spectra of the
+The option `--ek80-display` applies these conventions. The 1000-sample
+Welch segments, which give the software's frequency resolution of fs/1000,
+are the default in any case. In addition, the option averages the power spectra of the
 sectors (unless `--beam-combine` is given); it uses the nominal gain even
 when a calibration table is present; it reports the spectrum and the noise
 values as power per spectral point, L_Hz + 10·log10(fs/1000), in
 dB re 1 µPa (or dB re 1 W); and it takes the Mean noise level over the whole
-spectrum. It still averages over all pings in the file rather than showing
-a single ping. These levels are not spectral densities and depend on the
+spectrum. It still averages over all pings in the file (or the first
+`--n-windows` segments) rather than showing a single ping. These levels are not spectral densities and depend on the
 sample rate, so they are useful only for comparison with the EK80 software.
 
 ## Other notes
@@ -528,6 +630,12 @@ is used for.
   equations and calibration factors for fish abundance estimation using
   scientific echo sounder and sonar systems." *Journal of Marine Science and
   Engineering* 4(3), 43. doi:10.3390/jmse4030043
+* **[PW93]** Percival, D. B., and Walden, A. T. (1993). *Spectral Analysis
+  for Physical Applications*. Cambridge University Press, §6.17.
+* **[W67]** Welch, P. D. (1967). "The use of fast Fourier transform for the
+  estimation of power spectra: a method based on time averaging over short,
+  modified periodograms." *IEEE Transactions on Audio and Electroacoustics*
+  15(2), 70–73. doi:10.1109/TAU.1967.1161901
 * **[KM]** Kongsberg. *Simrad EK80 Reference Manual*, 395234/M, Diagnostics
   dialog box, Noise page.
   <https://www.kongsbergdiscovery.online/ek80/ref/ek80_ref_en_us.pdf>

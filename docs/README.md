@@ -13,3 +13,21 @@ top-level `README.md`.
 | [D15] | `Demeretal_ICES_2015.pdf` | Demer, D. A., et al. (2015). Calibration of acoustic instruments. ICES Cooperative Research Report No. 326. Sphere calibration methods for the transducer gain. |
 | — | `Andersenetal_arXivpreprint_2021.pdf` | The arXiv preprint (arXiv:2104.07248) of [A24]. Its equation numbers differ from those of the published version and are not used in this project. |
 | [KI] | `Kongsberg - EK80 Interface Specifications 463229.pdf` | Simrad EK80 Interface Specifications, 463229/F. The raw file datagrams, including the definition of ChannelMode on the Initial Parameter XML datagram page, and the noise spectrum subscription of the REST interface. |
+
+## Walkthrough
+
+`ek80_psd_walkthrough.pdf` illustrates the processing of `ek80_psd.py` step
+by step on one channel of a `.raw` file, with a plot of each intermediate
+result, the equations used (with equation numbers from the references
+above), and a description and example of every command-line option. It is
+built by `make_walkthrough.py`, which needs pdflatex and the echopype
+environment:
+
+```sh
+python docs/make_walkthrough.py                       # data/DRIX08-D20260930-T145130.raw
+python docs/make_walkthrough.py other.raw --channel ES70
+```
+
+The help text of each option is read from `ek80_psd.build_parser()`; when an
+option is added, the script stops until it is given an entry in
+`OPTION_NOTES`.

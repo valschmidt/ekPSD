@@ -19,7 +19,7 @@ same pings and the same samples, and plot three spectra per channel:
      the nominal gain with the (f/f_n)^2 scaling, even for a channel with a
      calibration table.
   3. "ek80_psd + 10*log10(fs/1000)": the same PSD converted to power per
-     spectral point, in dB re 1 uPa, as the EK80 Noise page reports it:
+     spectral point, in dB re 1 uPa, as the EK80 Diagnostics -> Noise tab reports it:
 
          L_EK80(f) = L_Hz(f) + 10*log10(Delta_f),   Delta_f = fs / 1000,
 

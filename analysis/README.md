@@ -21,7 +21,7 @@ the published version of Andersen et al. (2024), listed under References.
 | `psd_example.png` | This is the output of `ek80-psd --skip-pulse --show-filter` for the example file. |
 | `pulse_end_plots.py`, `pulse_end_DRIX08-*.png` | This script illustrates `ek80_psd.pulse_end_sample()` on six files, which cover passive and active pings, CW and LFM pulses and pulse durations from 0.512 to 8.192 ms. For each channel, it plots the power averaged over pings and sectors against time from the start of the ping, with the samples that the PSD keeps drawn in orange over the full record in grey. In the passive files, the detected end falls just after the start-of-ping burst drops to the noise floor. In the active files, it falls partway down the decaying reverberation, so the samples kept still contain reverberation 10 to 15 dB above the noise floor. Five of the files are on `/Volumes/ASV_03`, which must be mounted. |
 
-## Current EK80 software: Noise page reproduced through the REST interface (2026-10-06)
+## Current EK80 software: Diagnostics → Noise tab reproduced through the REST interface (2026-10-06)
 
 The current EK80 software publishes its noise spectra through its REST
 data-subscription interface (EK80 Interface Specifications 463229/F,
@@ -37,7 +37,7 @@ NoiseDatagram, defined in `sounder.proto`, which is copied from
 | `rest_noise_DRIX08-D20240628-T011251.jsonl` | The datagrams received for seven pings of each channel of `DRIX08-D20240628-T011251.raw` (ES200-7C and ES70-18CD, passive, LFM 4.096 ms), with a range window of 10 to 160 m. |
 | `compare_rest.py`, `rest_compare.png` | This script compares the received spectra with `ek80_psd` for the same pings and the same samples, and plots three spectra for each channel: the software's spectrum; the script's PSD per hertz, L_Hz, computed with the software's processing as far as it is known (1000-sample Hann segments, the mean of the sector power spectra and the nominal gain); and the same PSD converted to power per spectral point, L_EK80 = L_Hz + 10*log10(fs/1000), where fs/1000 is the spacing of the software's 1000 spectral points. The two script curves differ only by that correction. |
 
-The comparison showed that the Noise page differs from a per-hertz PSD in
+The comparison showed that the Diagnostics → Noise tab differs from a per-hertz PSD in
 four ways, all of which `ek80_psd.py --ek80-display` now applies:
 
 1. Each spectrum has 1000 points over one sample-rate width, so the points
