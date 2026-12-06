@@ -38,7 +38,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 import ekPSD as k  # noqa: E402
 
-DEFAULT_RAW = os.path.join(ROOT, "data", "DRIX08-D20260930-T145130.raw")
+DEFAULT_RAW = os.path.join(ROOT, "data", "DRIX08-D20260930-T145130-excerpt.raw")
 DEFAULT_PDF = os.path.join(HERE, "ekPSD_walkthrough.pdf")
 NPERSEG = k.EK80_POINTS   # the default of --nperseg
 NPERSEG_SHORT = 256      # a shorter segment, for comparison
@@ -340,7 +340,8 @@ def fig_segments(F, d, start):
                  f"overlapping by {hop}")
     ax.legend(fontsize=6, ncol=4, loc="lower right")
     ax = fig.add_subplot(2, 1, 2)
-    for n, lw in ((1, 0.5), (10, 0.7), (100, 0.9), (P.shape[0], 1.2)):
+    counts = [n for n in (1, 10, 100) if n < P.shape[0]] + [P.shape[0]]
+    for n, lw in zip(counts, (0.5, 0.7, 0.9, 1.2)[-len(counts):]):
         ax.plot(fa / 1e3, db(P[:n].mean(axis=0)), lw=lw,
                 label=f"mean of {n} segment{'s' if n > 1 else ''}")
     ax.set_xlabel("Frequency (kHz)")
@@ -1372,7 +1373,7 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("rawfile", nargs="?", default=DEFAULT_RAW,
                     help="The EK80 .raw file to illustrate "
-                         "(default data/DRIX08-D20260930-T145130.raw).")
+                         "(default data/DRIX08-D20260930-T145130-excerpt.raw).")
     ap.add_argument("--channel", default=None,
                     help="Part of the name of the channel to illustrate "
                          "(default: the first channel).")

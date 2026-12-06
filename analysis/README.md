@@ -2,8 +2,9 @@
 
 This folder contains the exploratory scripts that were used to work out how
 the EK80 software computes the noise spectrum and the single-value "Noise
-Estimate" shown in its Diagnostics dialog box. All of them use the example
-file `data/DRIX08-D20260930-T145130.raw`. In that file, both channels were
+Estimate" shown in its Diagnostics dialog box. All of them use the full
+recording `data/DRIX08-D20260930-T145130.raw` (9 pings, 86 MB), which is not
+in the repository; `data/DRIX08-D20260930-T145130-excerpt.raw` is an excerpt of it. In that file, both channels were
 recorded in passive mode with LFM pulses: an ES200-7C sweeping 160 to
 260 kHz and an ES70-18CD sweeping 55 to 90 kHz.
 

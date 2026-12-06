@@ -7,3 +7,5 @@ dist/
 # EK80 raw data files are large; keep them out of the repo
 data/*.raw
 *.raw
+# except the small example file used in the documentation
+!data/DRIX08-D20260930-T145130-excerpt.raw

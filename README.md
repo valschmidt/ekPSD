@@ -13,7 +13,7 @@ echosounder, typically operated in passive mode.
 
 ![Welch PSD of an ES200-7C and an ES70-18CD recorded in passive mode, in dB re 1 µPa/√Hz, with the combined receiver filter response overlaid](docs/images/psd_example.png)
 
-*Output of `ekPSD data/DRIX08-D20260930-T145130.raw --show-filter` for
+*Output of `ekPSD data/DRIX08-D20260930-T145130-excerpt.raw --show-filter` for
 an ES200-7C (160–260 kHz) and an ES70-18CD (55–90 kHz), both recorded in
 passive mode with LFM pulses. The dashed line is the combined response of
 the two receiver filter stages stored in the file, and the shaded band, too
@@ -338,7 +338,8 @@ options:
 | `analysis/` | Exploratory scripts used to work out how the EK80 software computes its noise spectrum, including the comparison with the spectra published through its REST interface. See `analysis/README.md`. |
 | `install.ps1`, `uninstall.ps1` | Install and remove `ekPSD` and `ekScan` on Windows with uv (see [Installation](#windows)). |
 | `docs/` | Copies of the cited references and the EK80 `sounder.proto` (see `docs/README.md`), and [`ekPSD_walkthrough.pdf`](docs/ekPSD_walkthrough.pdf), a step-by-step illustration of the processing with plots and a reference for every option, built by `python docs/make_walkthrough.py` (needs pdflatex). |
-| `data/` | Example `.raw` files (not tracked by git). |
+| `data/` | `DRIX08-D20260930-T145130-excerpt.raw`, the example file used in this README and the walkthrough: the first 3 pings of a passive-mode recording, each cut to its first 0.2 s (4.6 MB, from 86 MB), made with `tools/raw_excerpt.py`. Other `.raw` files put here are not tracked by git. |
+| `tools/` | `raw_excerpt.py`, which writes a smaller copy of a `.raw` file: its first few pings, each cut to its first part (`--pings`, `--duration`). |
 
 ---
 

@@ -24,7 +24,7 @@ built by `make_walkthrough.py`, which needs pdflatex and the echopype
 environment:
 
 ```sh
-python docs/make_walkthrough.py                       # data/DRIX08-D20260930-T145130.raw
+python docs/make_walkthrough.py                       # data/DRIX08-D20260930-T145130-excerpt.raw
 python docs/make_walkthrough.py other.raw --channel ES70
 ```
 

@@ -136,6 +136,7 @@ def report_channel(ds, ch):
     dt = channel_values(ds, "sample_interval", ch)
     dt = dt[dt > 0]
 
+    print()  # a blank line between the blocks of different channels
     print(f"  {ch}:")
     print(f"    min frequency    : {span(f_start)}")
     print(f"    max frequency    : {span(f_stop)}")
@@ -1035,6 +1036,8 @@ def main(argv=None):
 
     # Step 16: Write the plotted values to a CSV file, one row per channel
     # and frequency, so that the plot can be reproduced elsewhere.
+    if args.csv or args.out:
+        print()  # separate the last channel's block from the "Saved" lines
     if args.csv:
         write_csv(args.csv, results, args)
         print(f"Saved {args.csv}")
