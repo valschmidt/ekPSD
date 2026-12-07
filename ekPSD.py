@@ -437,7 +437,7 @@ def filter_response(vend, ch, f_abs):
     needed = ["receiver_sampling_frequency", "WBT_decimation",
               "WBT_filter_r", "WBT_filter_i", "PC_filter_r", "PC_filter_i"]
     # The file does not store the filter coefficients and rates: no response.
-    if vend is None or any(k not in vend for k in needed):
+    if vend is None or any(name not in vend for name in needed):
         return None
     fs_rx = retrieve_scalar_per_channel_by_name(
         vend, "receiver_sampling_frequency", ch)
@@ -449,14 +449,16 @@ def filter_response(vend, ch, f_abs):
 
     # Multiply the power responses of the two stages, each evaluated at its
     # own sample rate.
-    H = np.ones_like(f_abs)
+    H_squared = np.ones_like(f_abs)
     for stage, fs_stage in (("WBT", fs_rx), ("PC", fs_rx / d1)):
+        # The stage's complex FIR coefficients h, and its frequency
+        # response at the absolute frequencies.
         h = (vend[f"{stage}_filter_r"].sel(channel=ch).values
              + 1j * vend[f"{stage}_filter_i"].sel(channel=ch).values)
         h = h[np.isfinite(h)]
-        _, resp = signal.freqz(h, worN=f_abs, fs=fs_stage)
-        H = H * np.abs(resp) ** 2
-    return H
+        _, stage_response = signal.freqz(h, worN=f_abs, fs=fs_stage)
+        H_squared = H_squared * np.abs(stage_response) ** 2
+    return H_squared
 
 
 # --------------------------------------------------------------------------- #
@@ -533,12 +535,17 @@ def equivalent_dof(segments_per_signal, rho2):
     sum_g [K_g + 2 sum_m (K_g - m) rho(m)^2] / K, and the degrees of freedom
     shrink accordingly.
     """
-    k = sum(segments_per_signal)
-    c = 0.0
-    for kg in segments_per_signal:
-        m = np.arange(1, min(kg, rho2.size + 1))
-        c += kg + 2 * np.sum((kg - m) * rho2[:m.size])
-    return 2 * k ** 2 / c
+    # nu = 2 K^2 / sum_g [K_g + 2 sum_m (K_g - m) rho(m)^2], with K_g the
+    # segments of signal g and K their total (README.md, "Averaging and
+    # confidence interval"; Section 10 of the walkthrough).
+    K = sum(segments_per_signal)
+    denominator = 0.0
+    for K_g in segments_per_signal:
+        # The lags m = 1 .. K_g - 1, as far as rho2 is known (it is zero
+        # beyond the lags at which segments overlap).
+        m = np.arange(1, min(K_g, rho2.size + 1))
+        denominator += K_g + 2 * np.sum((K_g - m) * rho2[:m.size])
+    return 2 * K ** 2 / denominator
 
 
 def confidence_factors(dof, confidence):
@@ -565,15 +572,17 @@ def watts_scale(z_rx, z_td, n_sectors, beam_combine):
     divided by N_u^2, because the sum of the sectors is N_u times their mean.
     For "each", every sector is treated as a separate receiver with N_u = 1.
     """
-    k = (abs(z_rx + z_td) / z_rx) ** 2 / z_td / (2 * np.sqrt(2)) ** 2
+    # The factor for a single receiver (N_u = 1) in Eq. 13 of [A24].
+    matched_load_factor = ((abs(z_rx + z_td) / z_rx) ** 2 / z_td
+                           / (2 * np.sqrt(2)) ** 2)
     # The complex mean of N_u sectors: Eq. 13 of [A24] as it stands.
     if beam_combine == "mean":
-        return n_sectors * k
+        return n_sectors * matched_load_factor
     # The complex sum is N_u times the mean, so its power is N_u^2 times.
     if beam_combine == "sum":
-        return k / n_sectors
+        return matched_load_factor / n_sectors
     # "each": the PSD is the mean of the sectors' PSDs, each a receiver.
-    return k
+    return matched_load_factor
 
 
 def channel_psd(cplx, fs, nperseg, noverlap, window,
@@ -633,32 +642,34 @@ def channel_psd(cplx, fs, nperseg, noverlap, window,
         # whose spectra are computed: one, or one per sector for "each".
         if beam_combine == "mean":
             # The complex mean of the sectors (Eq. 8 of [A24]).
-            sigs = [ping.mean(axis=0)]
+            signals = [ping.mean(axis=0)]
         elif beam_combine == "sum":
             # The complex sum: N_u times the mean.
-            sigs = [ping.sum(axis=0)]
+            signals = [ping.sum(axis=0)]
         else:
             # beam_combine == "each": treat every sector as its own signal.
-            sigs = list(ping)
+            signals = list(ping)
 
-        for s in sigs:
+        for time_series in signals:
             # The periodograms of this signal's segments: an array with one
             # row per segment and one column per frequency bin (nperseg of
             # them). They are densities in linear units (sample units^2/Hz).
-            f, p = segment_periodograms(s, fs, nperseg, noverlap, window)
+            seg_freq, periodograms = segment_periodograms(
+                time_series, fs, nperseg, noverlap, window)
 
             # If this is the first signal used, set up the sum.
             if psd_sum is None:
-                freq, psd_sum = f, np.zeros(p.shape[1])
+                freq, psd_sum = seg_freq, np.zeros(periodograms.shape[1])
 
             # If a number of windows was requested, keep only as many of
             # this signal's segments as are still needed to reach it.
             if n_windows is not None:
-                p = p[:n_windows - sum(segments_per_signal)]
+                periodograms = periodograms[
+                    :n_windows - sum(segments_per_signal)]
 
             # Add the periodograms to the sum, bin by bin, and count them.
-            psd_sum += p.sum(axis=0)
-            segments_per_signal.append(p.shape[0])
+            psd_sum += periodograms.sum(axis=0)
+            segments_per_signal.append(periodograms.shape[0])
 
             # If the requested number of windows has been reached, stop
             # taking segments from the remaining sectors of this ping ...
@@ -696,17 +707,19 @@ def write_csv(path, results, args):
               "n_windows", "dof", "confidence", "nperseg", "noverlap",
               "window", "beam_combine"]
     noverlap = args.noverlap if args.noverlap is not None else args.nperseg // 2
-    with open(path, "w", newline="") as fh:
-        w = csv.writer(fh)
-        w.writerow(fields)
-        for ch, r in results.items():
-            H = r["H_db_scaled"]
-            for i, f in enumerate(r["freq"]):
-                w.writerow([
-                    ch, f"{f:.3f}", f"{r['psd_db'][i]:.3f}",
-                    f"{r['ci_lo_db'][i]:.3f}", f"{r['ci_hi_db'][i]:.3f}",
-                    "" if H is None else f"{H[i]:.3f}",
-                    r["unit_name"], r["n_win"], f"{r['dof']:.2f}",
+    with open(path, "w", newline="") as csv_file:
+        writer = csv.writer(csv_file)
+        writer.writerow(fields)
+        for ch, result in results.items():
+            filter_db = result["filter_db_scaled"]
+            for i, frequency in enumerate(result["freq"]):
+                writer.writerow([
+                    ch, f"{frequency:.3f}", f"{result['psd_db'][i]:.3f}",
+                    f"{result['ci_lo_db'][i]:.3f}",
+                    f"{result['ci_hi_db'][i]:.3f}",
+                    "" if filter_db is None else f"{filter_db[i]:.3f}",
+                    result["unit_name"], result["n_win"],
+                    f"{result['dof']:.2f}",
                     args.confidence, args.nperseg, noverlap, args.window,
                     args.beam_combine])
 
@@ -916,11 +929,14 @@ def main(argv=None):
             if args.n_windows is not None and n_win < args.n_windows:
                 print(f"    WARNING: only {n_win} Welch segments available, "
                       f"fewer than --n-windows {args.n_windows}; using all")
-            ci = confidence_factors(dof, args.confidence)
+            # The (lower, upper) factors that multiply the PSD to give its
+            # confidence limits.
+            ci_factors = confidence_factors(dof, args.confidence)
             print(f"    Welch segments averaged: N = {n_win}, equivalent "
                   f"degrees of freedom = {dof:.1f}, {100*args.confidence:g}% "
-                  f"confidence interval = {10*np.log10(ci[0]):+.2f} / "
-                  f"{10*np.log10(ci[1]):+.2f} dB")
+                  f"confidence interval = "
+                  f"{10*np.log10(ci_factors[0]):+.2f} / "
+                  f"{10*np.log10(ci_factors[1]):+.2f} dB")
 
             # Step 7: Map the frequencies of the decimated signal to
             # absolute frequency (Eqs. 1-2 of [A24]) and sort them in
@@ -931,9 +947,12 @@ def main(argv=None):
 
             # Step 8: Optionally compute the response of the receiver's two
             # filter stages for the overlay.
-            H = filter_response(vend, ch, freq) if args.show_filter else None
+            # H_squared is |H(f)|^2, the combined power response of the two
+            # filter stages (Section 6 of the walkthrough).
+            H_squared = (filter_response(vend, ch, freq) if args.show_filter
+                         else None)
             # --show-filter was given, but the file has no filter coefficients.
-            if args.show_filter and H is None:
+            if args.show_filter and H_squared is None:
                 print(f"    no filter coefficients for {ch}")
 
             # Step 9: Look up the nominal frequency and the channel's
@@ -1083,13 +1102,15 @@ def main(argv=None):
 
             # Step 14: Keep the PSD in the selected unit for plotting.
             shown = {"upa": psd_upa, "watts": psd_w, "relative": psd}[unit]
-            results[str(ch)] = dict(freq=freq, psd=shown, fs=fs, H=H,
+            results[str(ch)] = dict(freq=freq, psd=shown, fs=fs,
+                                    H_squared=H_squared,
                                     settings=settings_summary(ds, ch),
                                     M=M, gain_source=gain_source,
                                     stats=stats.get(unit, {}), unit=unit,
                                     delta_f=(fs / EK80_POINTS
                                              if args.ek80_display else None),
-                                    n_win=n_win, dof=dof, ci=ci,
+                                    n_win=n_win, dof=dof,
+                                    ci_factors=ci_factors,
                                     unit_name=names[unit])
 
     # No channel could be processed (no complex samples, or no valid data):
@@ -1105,8 +1126,9 @@ def main(argv=None):
     n = len(results)
     fig, axes = plt.subplots(n, 1, figsize=(10, 3.5 * n), squeeze=False)
     axes = axes[:, 0]
-    for ax, (ch, r) in zip(axes, results.items()):
-        freq, psd, H, M = r["freq"], r["psd"], r["H"], r["M"]
+    for ax, (ch, result) in zip(axes, results.items()):
+        freq, psd, H_squared, M = (result["freq"], result["psd"],
+                                   result["H_squared"], result["M"])
         psd_db = 10 * np.log10(psd + np.finfo(float).tiny)
         # A second y axis can only show the other unit when the receive
         # sensitivity M is a single value (nominal gain), not when it
@@ -1117,45 +1139,49 @@ def main(argv=None):
         upa_minus_w_db = -10 * np.log10(M) if single_M else None
         # The confidence interval is a constant offset in dB (see
         # confidence_factors).
-        ci_lo_db = psd_db + 10 * np.log10(r["ci"][0])
-        ci_hi_db = psd_db + 10 * np.log10(r["ci"][1])
+        ci_lo_db = psd_db + 10 * np.log10(result["ci_factors"][0])
+        ci_hi_db = psd_db + 10 * np.log10(result["ci_factors"][1])
         line, = ax.plot(freq / 1e3, psd_db, lw=1, label="PSD")
         ax.fill_between(freq / 1e3, ci_lo_db, ci_hi_db, color=line.get_color(),
                         alpha=0.25, lw=0,
                         label=f"{100*args.confidence:g}% confidence interval "
-                              f"($\\nu$ = {r['dof']:.0f})")
-        H_db_scaled = None
+                              f"($\\nu$ = {result['dof']:.0f})")
+        filter_db_scaled = None
         # With --show-filter, if the file has the coefficients, overlay the
         # filter response.
-        if H is not None:
+        if H_squared is not None:
             # Shift the filter response so that it equals the median PSD
             # level over the band where the response is within 3 dB of its
             # maximum.
-            H_db = 10 * np.log10(H / H.max() + np.finfo(float).tiny)
-            ref = np.median(psd_db[H_db > -3])
-            H_db_scaled = H_db + ref
-            ax.plot(freq / 1e3, H_db_scaled, "k--", lw=1,
+            filter_db = 10 * np.log10(H_squared / H_squared.max()
+                                      + np.finfo(float).tiny)
+            median_psd_db = np.median(psd_db[filter_db > -3])
+            filter_db_scaled = filter_db + median_psd_db
+            ax.plot(freq / 1e3, filter_db_scaled, "k--", lw=1,
                     label="WBT x PC filter |H|$^2$ (scaled)")
             ax.set_ylim(ci_lo_db.min() - 5, ci_hi_db.max() + 5)
         ax.legend(fontsize=8)
-        ax.set_title(f"{ch}  (fs = {r['fs']/1e3:.2f} kHz, N = {r['n_win']})"
-                     f"\n{r['settings']}", fontsize=10)
-        r.update(psd_db=psd_db, ci_lo_db=ci_lo_db, ci_hi_db=ci_hi_db,
-                 H_db_scaled=H_db_scaled)
+        ax.set_title(f"{ch}  (fs = {result['fs']/1e3:.2f} kHz, "
+                     f"N = {result['n_win']})"
+                     f"\n{result['settings']}", fontsize=10)
+        result.update(psd_db=psd_db, ci_lo_db=ci_lo_db, ci_hi_db=ci_hi_db,
+                 filter_db_scaled=filter_db_scaled)
         upa_label = "dB re 1 $\\mu$Pa/$\\sqrt{\\mathrm{Hz}}$"
         w_label = "dB re 1 W/Hz"
         quantity = "PSD"
         # With --ek80-display the levels are per spectral point; label them so.
-        if r["delta_f"]:
+        if result["delta_f"]:
             # EK80 Diagnostics -> Noise tab convention: power per spectral
             # point, with the points Delta_f = fs/1000 apart.
-            quantity = f"Power per spectral point, $\\Delta f$ = {r['delta_f']:.4g} Hz"
+            quantity = (f"Power per spectral point, $\\Delta f$ = "
+                        f"{result['delta_f']:.4g} Hz")
             upa_label = "dB re 1 $\\mu$Pa"
             w_label = "dB re 1 W"
         # Label the left axis in the plotted unit, and add a right axis in the
         # other physical unit if the receive sensitivity is a single value.
-        if r["unit"] == "upa":
-            ax.set_ylabel(f"{quantity}\n({upa_label}, {r['gain_source']})")
+        if result["unit"] == "upa":
+            ax.set_ylabel(f"{quantity}\n"
+                          f"({upa_label}, {result['gain_source']})")
             # Only for the nominal gain, a single value of M.
             if single_M:
                 # The right axis shows the same PSD in dB re 1 W/Hz.
@@ -1164,7 +1190,7 @@ def main(argv=None):
                                         lambda y, d=upa_minus_w_db: y + d))
                 sec.set_ylabel(w_label)
         # W/Hz on the left; uPa/sqrt(Hz) on the right if M is a single value.
-        elif r["unit"] == "watts":
+        elif result["unit"] == "watts":
             ax.set_ylabel(f"{quantity}\n({w_label})")
             # Only for the nominal gain, a single value of M.
             if single_M:
@@ -1172,13 +1198,13 @@ def main(argv=None):
                 sec = ax.secondary_yaxis(
                     "right", functions=(lambda y, d=upa_minus_w_db: y + d,
                                         lambda y, d=upa_minus_w_db: y - d))
-                sec.set_ylabel(f"{upa_label}\n({r['gain_source']})")
+                sec.set_ylabel(f"{upa_label}\n({result['gain_source']})")
         else:
             ax.set_ylabel("PSD (dB re 1 unit$^2$/Hz,\nuncalibrated)")
         # Show the three noise summary values in a box, if they were computed.
-        if r["stats"]:
+        if result["stats"]:
             lines = []
-            for name, val in r["stats"].items():
+            for name, val in result["stats"].items():
                 lines.append(f"{name}: {10 * np.log10(val):.1f}")
             ax.text(0.01, 0.03, "\n".join(lines), transform=ax.transAxes,
                     fontsize=7, va="bottom", ha="left",
@@ -1189,7 +1215,7 @@ def main(argv=None):
     title = ("Power spectrum of EK80 complex samples, EK80 "
              "Diagnostics -> Noise tab convention"
              if args.ek80_display else "Welch PSD of EK80 complex samples")
-    n_all = sorted(set(r["n_win"] for r in results.values()))
+    n_all = sorted(set(result["n_win"] for result in results.values()))
     # Put N in the figure title if it is the same for every channel.
     if len(n_all) == 1:
         title += f" (N = {n_all[0]})"
