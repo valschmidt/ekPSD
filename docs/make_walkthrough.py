@@ -525,7 +525,13 @@ def fig_ci(F, d, start, conv):
     return F.save(fig, "ci"), rows, cover
 
 
-def fig_ek80(F, d, start, offset, offset_nom):
+def fig_ek80(F, d, start, M, M_nominal):
+    """The default PSD against the --ek80-display spectrum (Section 11).
+
+    M and M_nominal are single receive sensitivities in W/uPa^2: the one
+    used by default, and the one from the nominal gain that --ek80-display
+    always uses.
+    """
     fs = d["fs"]
     f, p, _, _ = k.channel_psd(d["cplx"], fs, NPERSEG, None, "hann",
                                start, None, "mean")
@@ -539,16 +545,16 @@ def fig_ek80(F, d, start, offset, offset_nom):
     s_each = k.watts_scale(d["z_rx"], z_td, n_u, "each")
     df = fs / k.EK80_POINTS
     fig, ax = plt.subplots(figsize=(7, 2.8))
-    ax.plot(fa / 1e3, db(p * s_mean) + offset, lw=0.9,
+    ax.plot(fa / 1e3, db(p * s_mean / M), lw=0.9,
             label="default: PSD, dB re 1 µPa/$\\sqrt{\\mathrm{Hz}}$")
-    ax.plot(fa2 / 1e3, db(p2 * s_each * df) + offset_nom, lw=0.6,
+    ax.plot(fa2 / 1e3, db(p2 * s_each * df / M_nominal), lw=0.6,
             label=f"--ek80-display: power per point, dB re 1 µPa "
                   f"(+{db(df):.1f} dB)")
     ax.set_xlabel("Absolute frequency (kHz)")
     ax.set_ylabel("dB")
     ax.legend(fontsize=7)
     fig.tight_layout()
-    spec = p2 * s_each * df * 10 ** (offset_nom / 10)
+    spec = p2 * s_each * df / M_nominal
     return F.save(fig, "ek80"), df, fa2, spec
 
 
@@ -889,9 +895,32 @@ fluctuates by many dB from bin to bin; averaging reduces the fluctuation, as
 Figure~\ref{fig:seg}b shows. The first ping gives <<nseg1>> segments, and the
 whole file <<nall>>.
 
+\textbf{In the code}, \texttt{channel\_psd} does this as follows.
+\begin{enumerate}
+\item Each ping's combined signal (one per sector with \texttt{each}), with
+  the burst and any NaN padding removed, goes to
+  \texttt{segment\_periodograms}. A ping with fewer than $L$ valid samples
+  is skipped, so that every periodogram has the same $L$ frequency bins.
+\item \texttt{segment\_periodograms} calls scipy's
+  \texttt{signal.spectrogram}, which cuts the signal into overlapping
+  segments and returns the periodogram $P_k(f)$ of each: the columns of the
+  ping's spectrogram.
+\item The periodograms are added, bin by bin, to a running sum, ping after
+  ping (stopping after $N$ segments with \texttt{--n-windows N}).
+\item After the last ping, the sum is divided by $N$, the total number of
+  segments from all pings, giving $\hat S(f)$: every segment has the same
+  weight, whichever ping it came from. The number of segments from each
+  ping, $K_g$, is used only for the degrees of freedom
+  (Section~\ref{sec:ci}), because overlapping segments of the same ping are
+  correlated and those of different pings are not.
+\end{enumerate}
+All of this is in linear units, sample units$^2$/Hz; levels in dB are
+computed only at the end (Section~\ref{sec:output}).
+
 \begin{figure}[H]\centering\includegraphics[width=\linewidth]{<<f>>}
 \caption{(a) The first segments of the first ping and their windows. (b) The
-mean of 1, 10, 100 and all of that ping's periodograms.}\label{fig:seg}
+mean of an increasing number of that ping's periodograms, up to all of
+them.}\label{fig:seg}
 \end{figure}
 
 \textbf{Segment length.} The default is $L$ = <<L>>, the number of points in
@@ -1023,17 +1052,21 @@ noise measurement needs.
         zsrc=z_src, sdb=f"{np.mean(db(scale)):.1f}"))
 
     # ---------------------------------------------------------- step 11-12
+    # The receive sensitivity M in W/uPa^2, as in ekPSD.main (Step 11).
     if d["cal"] is not None:
-        offset = k.upa_offset_db_calibrated(fa, d["cal"], d["c"], 1026.0)
+        M = k.receive_sensitivity_calibrated(fa, d["cal"], d["c"], 1026.0)
         gsrc = "calibrated gain"
     elif d["gain"] is not None and d["f_nom"]:
-        offset = k.upa_offset_db(d["gain"], d["f_nom"], d["c"], 1026.0)
+        M = k.receive_sensitivity(d["gain"], d["f_nom"], d["c"], 1026.0)
         gsrc = "nominal gain"
     else:
-        offset, gsrc = 0.0, "no gain (left in dB re 1 W/Hz)"
-    psd_upa = psd_w * 10 ** (np.asarray(offset) / 10)
-    off_txt = (f"{np.min(offset):.1f} to {np.max(offset):.1f}" if np.ndim(offset)
-               else f"{offset:.1f}")
+        # No gain: M = 1 leaves the PSD numerically in W/Hz.
+        M, gsrc = 1.0, "no gain (left in dB re 1 W/Hz)"
+    psd_upa = psd_w / M
+    # dB re 1 uPa/sqrt(Hz) = dB re 1 W/Hz + upa_minus_w_db.
+    upa_minus_w_db = -db(M)
+    off_txt = (f"{np.min(upa_minus_w_db):.1f} to {np.max(upa_minus_w_db):.1f}"
+               if np.ndim(M) else f"{upa_minus_w_db:.1f}")
     T.append(fill(r"""
 \section{Acoustic level, dB re 1 µPa/$\sqrt{\text{Hz}}$}
 \label{sec:upa}
@@ -1096,8 +1129,8 @@ is plotted (\texttt{upa}, \texttt{watts} or \texttt{relative}).
         gval=(f" ({d['gain']:.1f} dB at {d['f_nom'] / 1e3:g} kHz)"
               if gsrc == "nominal gain" else ""),
         c=f"{d['c']:.1f}", off=off_txt,
-        mdb=(f"{-np.max(offset):.1f} to {-np.min(offset):.1f}"
-             if np.ndim(offset) else f"{-offset:.1f}")))
+        mdb=(f"{np.min(db(M)):.1f} to {np.max(db(M)):.1f}"
+             if np.ndim(M) else f"{db(M):.1f}")))
 
     # ---------------------------------------------------------- step 13
     stats_ = k.noise_summary(fa, psd_upa, lo, hi, d["f_nom"], 1 / 512e-6)
@@ -1127,7 +1160,7 @@ here); for a CW pulse it is the nominal pulse bandwidth $f \pm 1/(2\tau)$.
         f=fig_summary(F, d, fa, psd_upa, stats_)))
 
     # ---------------------------------------------------------- CI
-    conv = float(np.mean(db(scale)) + np.mean(offset))
+    conv = float(np.mean(db(scale)) + np.mean(upa_minus_w_db))
     fname, rows, cover = fig_ci(F, d, start, conv)
     table = "\n".join(f"{n} & {nu:.1f} & {a:+.2f} & {b:+.2f} \\\\"
                       for n, nu, a, b in rows)
@@ -1180,10 +1213,13 @@ segments with its interval, and from the whole file.}\label{fig:ci}
         cband=f"{cover['band']:.0f}", call=f"{cover['all']:.0f}", f=fname))
 
     # ---------------------------------------------------------- EK80 display
-    off0 = float(np.mean(offset))
-    off_nom = (k.upa_offset_db(d["gain"], d["f_nom"], d["c"], 1026.0)
-               if d["gain"] is not None and d["f_nom"] else off0)
-    fname, df, fa2, spec = fig_ek80(F, d, start, off0, off_nom)
+    # A single receive sensitivity for the comparison: M itself for the
+    # nominal gain, or its mean in dB for a calibrated gain; and the one from
+    # the nominal gain, which --ek80-display always uses.
+    M_single = float(10 ** (np.mean(db(M)) / 10))
+    M_nominal = (k.receive_sensitivity(d["gain"], d["f_nom"], d["c"], 1026.0)
+                 if d["gain"] is not None and d["f_nom"] else M_single)
+    fname, df, fa2, spec = fig_ek80(F, d, start, M_single, M_nominal)
     st_all = k.noise_summary(fa2, spec, lo, hi, d["f_nom"], 1 / 512e-6,
                              mean_over_all=True)
     st_band = k.noise_summary(fa2, spec, lo, hi, d["f_nom"], 1 / 512e-6)
@@ -1311,7 +1347,30 @@ the output of
 ekPSD <<raw>> --show-filter --csv psd.csv
 \end{verbatim}
 The right-hand axis gives the PSD in dB re 1 W/Hz when the conversion is a
-single offset. The CSV file has one row per channel and frequency; its first
+single offset.
+
+\textbf{Linear units until the end.} Every step before this one works in
+linear units, power or power per hertz, and each conversion is a
+multiplication of the linear PSD:
+\begin{center}
+sample units$^2$/Hz
+$\xrightarrow{\ \times\,\text{matched-load factor (Section~\ref{sec:watts})}\ }$
+W/Hz
+$\xrightarrow{\ \div\, M(f)\text{ (Section~\ref{sec:upa})}\ }$
+µPa$^2$/Hz.
+\end{center}
+With \texttt{--ek80-display}, the PSD is then multiplied by the point spacing
+$\Delta f = f_s/1000$ (Section~\ref{sec:ek80}), which turns power per hertz
+into power per spectral point: W/Hz becomes W, and µPa$^2$/Hz becomes
+µPa$^2$, so that a level in dB re 1 µPa/$\sqrt{\text{Hz}}$ becomes a level in
+dB re 1 µPa. The noise summary values are means of this linear PSD
+(Section~\ref{sec:summary}). Only then does the script take
+$10\log_{10}$, to print the noise values, plot the PSD and write the CSV
+file; the confidence limits are added as constant offsets in dB
+(Section~\ref{sec:ci}). Averaging levels in dB instead would give a lower
+value wherever the PSD varies.
+
+The CSV file has one row per channel and frequency; its first
 lines are (truncated on the right):
 \begin{verbatim}
 <<head>>

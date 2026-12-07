@@ -349,6 +349,58 @@ Equation numbers refer to the published version of [A24], which differ from
 those of its arXiv preprint (arXiv:2104.07248). The references are listed at
 the end of this file.
 
+## Processing in brief
+
+For each channel, `ekPSD` does the following. The sections below, and the
+walkthrough [docs/ekPSD_walkthrough.pdf](docs/ekPSD_walkthrough.pdf), give
+the details.
+
+1. Read the complex samples, an array of (ping, sector, sample).
+2. In each ping, drop the samples before the end of the start-of-ping burst
+   (see [Transmit pulse](#transmit-pulse)) and any NaN padding. A ping with
+   fewer valid samples than one segment (`--nperseg`) is skipped.
+3. Combine the sectors into one complex time series per ping, a "signal":
+   their complex mean by default. With `--beam-combine each`, every sector
+   of every ping is a signal of its own.
+4. Cut each signal into segments of `--nperseg` samples (default 1000) that
+   overlap by `--noverlap` samples (default half a segment). For each
+   segment, remove its mean, multiply it by the window (default Hann), take
+   the FFT X, and compute the periodogram |X|² / (fs·Σw²), a density in
+   sample units²/Hz. The periodograms of one signal are the columns of its
+   spectrogram.
+5. Add the periodograms of every segment of every signal, bin by bin, to a
+   running sum, in ping order. With `--n-windows N`, stop after N segments.
+6. Divide the sum by the total number of segments, N, from all pings. This
+   is the PSD: every segment has the same weight, whichever ping it came
+   from. The number of segments from each ping is used only for the degrees
+   of freedom of the confidence interval (see
+   [Averaging and confidence interval](#averaging-and-confidence-interval)),
+   because overlapping segments of the same ping are correlated and those
+   of different pings are not.
+7. Map the frequencies of the decimated signal to absolute frequency (see
+   [Frequency axis](#frequency-axis)).
+8. Convert the PSD to received power in W/Hz by multiplying it by the
+   matched-load factor, and from there to mean-square pressure in µPa²/Hz
+   by dividing it by the receive sensitivity (see
+   [Received electric power](#received-electric-power-db-re-1-whz) and
+   [Acoustic level](#acoustic-level-db-re-1-µpahz)). With `--units watts`
+   the second conversion is skipped, and with `--units relative` both are.
+9. With `--ek80-display` only, convert power per hertz to power per
+   spectral point, as the EK80 software shows it, by multiplying by the
+   point spacing Δf = fs/1000: W/Hz becomes W, and µPa²/Hz becomes µPa², so
+   that levels in dB re 1 µPa/√Hz become levels in dB re 1 µPa (see
+   [Matching the EK80 Diagnostics → Noise tab](#matching-the-ek80-diagnostics--noise-tab---ek80-display)).
+10. Compute the three noise summary values as means of the PSD (see
+    [Noise summary values](#noise-summary-values)).
+11. Convert to dB, 10·log10, only at the end, to print the noise values and
+    to plot the PSD and write it to the CSV file. The confidence limits
+    are added as constant offsets in dB.
+
+Every step up to the last works in linear units: power, or power per hertz.
+Sums, means and unit conversions are all done there, and each conversion is
+a multiplication. Means of dB values would be lower than the dB value of the
+mean wherever the PSD varies.
+
 ## Output
 
 For each channel, the script prints the settings stored in the file
@@ -412,7 +464,8 @@ file is averaged. With `--n-windows N`, only the first N segments, taken in
 ping order from the start of the file, are averaged; if the file has fewer,
 the script prints a warning and uses them all. The number of segments
 averaged is shown as "N = …" in each plot title, and in the figure title when
-it is the same for every channel. Spectra computed with the same N,
+it is the same for every channel. Pings with fewer valid samples than one
+segment are skipped, so every segment has the full length. Spectra computed with the same N,
 `--nperseg`, `--noverlap`, `--window` and `--beam-combine` have the same
 statistical uncertainty and can be compared directly.
 

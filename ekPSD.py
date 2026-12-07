@@ -83,6 +83,8 @@ def get_complex(ds):
     Raises ValueError if the group has no imaginary part, which means the
     file holds power and angle samples rather than complex samples.
     """
+    # Without an imaginary part the file holds power and angle samples, from
+    # which no spectrum can be computed.
     if "backscatter_i" not in ds:
         raise ValueError(
             "No imaginary part (backscatter_i) found - file does not contain "
@@ -97,6 +99,7 @@ def retrieve_scalar_per_channel_by_name(ds, name, ch):
     The variable may also have a ping dimension. Returns None if the
     variable is missing or has no finite values for the channel.
     """
+    # A variable that is not in the file gives None.
     if name not in ds:
         return None
     vals = np.asarray(ds[name].sel(channel=ch).values, dtype=float).ravel()
@@ -109,6 +112,7 @@ def channel_values(ds, name, ch):
 
     The array is empty if the variable is missing.
     """
+    # A variable that is not in the file gives an empty array.
     if name not in ds:
         return np.array([])
     vals = np.asarray(ds[name].sel(channel=ch).values, dtype=float).ravel()
@@ -125,6 +129,7 @@ def report_channel(ds, ch):
         return f"{v/1e3:.3f} kHz"
 
     def span(vals):
+        # Nothing recorded: say so rather than fail.
         if vals.size == 0:
             return "n/a"
         lo, hi = vals.min(), vals.max()
@@ -157,6 +162,7 @@ CHANNEL_MODES = {0: "Active", 1: "Passive"}
 
 def channel_strings(ds, name, ch):
     """Return the sorted unique non-empty string values of a channel variable."""
+    # A variable that is not in the file gives an empty list.
     if name not in ds:
         return []
     vals = np.asarray(ds[name].sel(channel=ch).values).astype(str).ravel()
@@ -172,6 +178,7 @@ def settings_summary(ds, ch):
     the power is the configured value; nothing is transmitted.
     """
     def fmt(vals, unit, scale=1.0, digits=0):
+        # Nothing recorded: say so rather than fail.
         if vals.size == 0:
             return "n/a"
         lo, hi = vals.min() / scale, vals.max() / scale
@@ -184,11 +191,14 @@ def settings_summary(ds, ch):
 
     parts = [mode, tx,
              f"power {fmt(channel_values(ds, 'transmit_power', ch), 'W')}"]
+    # The pulse duration is shown for CW pulses, where it sets the bandwidth;
+    # for LFM pulses the band below says more.
     if tx == "CW":
         dur = channel_values(ds, "transmit_duration_nominal", ch)
         parts.append(f"pulse {fmt(dur, 'ms', 1e-3, 3)}")
     f0 = channel_values(ds, "transmit_frequency_start", ch)
     f1 = channel_values(ds, "transmit_frequency_stop", ch)
+    # Show the transmit band if the file records it.
     if f0.size and f1.size:
         parts.append(f"band {f0.min()/1e3:g}-{f1.max()/1e3:g} kHz")
     return ", ".join(parts)
@@ -202,14 +212,19 @@ def nominal_gain_db(vend, ds, ch):
     whose pulse duration is nearest to the recorded pulse duration is used.
     Returns None if the file has no gain table.
     """
+    # No gain table in the file: no nominal gain.
     if vend is None or "gain_correction" not in vend:
         return None
     gains = np.asarray(vend["gain_correction"].sel(channel=ch).values, float)
+    # The table has one gain per pulse duration. If the durations are recorded,
+    # pick the gain for the one nearest the duration used.
     if "pulse_length" in vend:
         lengths = np.asarray(vend["pulse_length"].sel(channel=ch).values, float)
         tau = retrieve_scalar_per_channel_by_name(
             ds, "transmit_duration_nominal", ch)
         ok = np.isfinite(gains) & np.isfinite(lengths)
+        # Only if the pulse duration used is known and the table has valid
+        # entries; otherwise fall back to the first valid gain below.
         if tau is not None and ok.any():
             return float(gains[ok][np.argmin(np.abs(lengths[ok] - tau))])
     gains = gains[np.isfinite(gains)]
@@ -225,9 +240,11 @@ def sound_speed(ed):
     """
     env = ed["Environment"]
     for name in ("transducer_sound_speed", "sound_speed_indicative"):
+        # Use this variable if the file has an Environment group containing it,
         if env is not None and name in env:
             vals = np.asarray(env[name].values, float).ravel()
             vals = vals[np.isfinite(vals)]
+            # and if it has a finite value; otherwise try the next variable.
             if vals.size:
                 return float(vals[0])
     return 1500.0
@@ -242,9 +259,11 @@ def calibration_table(vend, ch):
     Returns (frequency in Hz, gain in dB, transducer impedance in ohm),
     sorted by frequency, or None if the channel has no table.
     """
+    # Without the broadband calibration variables, no channel has a table.
     if vend is None or "gain" not in vend or "cal_channel_id" not in vend.dims:
         return None
     ids = [str(i) for i in vend["cal_channel_id"].values]
+    # The file has calibration tables, but not for this channel.
     if str(ch) not in ids:
         return None
     sel = vend.isel(cal_channel_id=ids.index(str(ch)))
@@ -253,37 +272,43 @@ def calibration_table(vend, ch):
     z = (np.asarray(sel["impedance_transducer"].values, dtype=float)
          if "impedance_transducer" in sel else np.full_like(f, np.nan))
     ok = np.isfinite(f) & np.isfinite(g)
+    # The table holds no valid frequency-gain pairs.
     if not ok.any():
         return None
     order = np.argsort(f[ok])
     return f[ok][order], g[ok][order], z[ok][order]
 
 
-def upa_offset_db_calibrated(freq, cal, c, rho):
-    """Return the offset in dB from dB re 1 W/Hz to dB re 1 uPa/sqrt(Hz) at freq.
+def receive_sensitivity_calibrated(freq, cal, c, rho):
+    """Return the receive sensitivity M(f) in W/uPa^2 at the frequencies freq.
 
-    The conversion is p_a^2 = P * 4*pi*rho*c / (g(f) * lambda(f)^2), with
-    the gain g(f) interpolated from the calibration table `cal` and
-    lambda(f) = c/f. Outside the table, the gain at its nearest end is used.
-    README.md explains the derivation.
+    M is the electric power the transducer delivers into a matched load per
+    unit mean-square pressure of an incident plane wave, so that
+    P = M * p_a^2 and p_a^2 = P / M. It is derived from the gain as
+    M(f) = g(f) * lambda(f)^2 / (4*pi*rho*c), with lambda(f) = c/f and the
+    gain g(f) interpolated from the calibration table `cal`; outside the
+    table, the gain at its nearest end is used. See "Acoustic level" in the
+    walkthrough (docs/ekPSD_walkthrough.pdf) and in README.md.
     """
     f_cal, g_cal_db, _ = cal
     g = 10 ** (np.interp(freq, f_cal, g_cal_db) / 10)
     lam = c / freq
-    # The final +120 dB converts Pa^2 to uPa^2.
-    return 10 * np.log10(4 * np.pi * rho * c / (g * lam ** 2)) + 120
+    # The factor 1e-12 converts W/Pa^2 to W/uPa^2 (1 Pa^2 = 1e12 uPa^2).
+    return g * lam ** 2 / (4 * np.pi * rho * c) * 1e-12
 
 
-def upa_offset_db(gain_db, f_nominal, c, rho):
-    """Return the offset in dB from dB re 1 W/Hz to dB re 1 uPa/sqrt(Hz).
+def receive_sensitivity(gain_db, f_nominal, c, rho):
+    """Return the receive sensitivity M in W/uPa^2 from the nominal gain.
 
-    The conversion is p_a^2 = P * 4*pi*rho*c / (g * lambda^2), where
-    g * lambda^2 = g0 * (c/f_n)^2 under the assumption g(f) = g0 * (f/f_n)^2.
-    README.md explains the derivation and its limitations.
+    As receive_sensitivity_calibrated, with g(f) = g0 * (f/f_n)^2, the
+    assumption of a transducer of fixed effective area. Then
+    g * lambda^2 = g0 * (c/f_n)^2 at every frequency, so M is a single
+    value. See "Acoustic level" in the walkthrough and in README.md, which
+    also explains the limitations of this assumption.
     """
     g_lambda2 = 10 ** (gain_db / 10) * (c / f_nominal) ** 2
-    # The final +120 dB converts Pa^2 to uPa^2.
-    return 10 * np.log10(4 * np.pi * rho * c / g_lambda2) + 120
+    # The factor 1e-12 converts W/Pa^2 to W/uPa^2 (1 Pa^2 = 1e12 uPa^2).
+    return g_lambda2 / (4 * np.pi * rho * c) * 1e-12
 
 
 def noise_summary(freq, psd, f_lo, f_hi, f_nominal, cw_bandwidth,
@@ -303,12 +328,16 @@ def noise_summary(freq, psd, f_lo, f_hi, f_nominal, cw_bandwidth,
     band = psd[(freq >= f_lo) & (freq <= f_hi)]
     out = {"Mean noise level": np.nan, "Estimated noise floor": np.nan,
            "CW band noise": np.nan}
+    # Only if the summary band contains at least one frequency bin; otherwise
+    # these two values stay NaN.
     if band.size:
         out["Mean noise level"] = psd.mean() if mean_over_all else band.mean()
         quiet = np.sort(band)[:max(1, int(round(0.1 * band.size)))]
         out["Estimated noise floor"] = quiet.mean()
+    # CW band noise needs the nominal frequency, which some files lack,
     if f_nominal:
         cw = psd[np.abs(freq - f_nominal) <= cw_bandwidth / 2]
+        # and at least one bin within the CW band around it.
         if cw.size:
             out["CW band noise"] = cw.mean()
     return out
@@ -326,11 +355,15 @@ def summary_band(ds, ch):
     """
     f_lo = channel_values(ds, "transmit_frequency_start", ch)
     f_hi = channel_values(ds, "transmit_frequency_stop", ch)
+    # Without the transmit band there is no summary band.
     if not (f_lo.size and f_hi.size):
         return None
     f_lo, f_hi = f_lo.min(), f_hi.max()
     tau = retrieve_scalar_per_channel_by_name(
         ds, "transmit_duration_nominal", ch)
+    # A transmit band narrower than 1/tau (always so for CW, whose start and
+    # stop frequencies are equal) is narrower than the pulse's own bandwidth:
+    # use the nominal pulse bandwidth 1/tau, centred on the band, instead.
     if tau and f_hi - f_lo < 1.0 / tau:
         f_c = 0.5 * (f_lo + f_hi)
         return f_c - 0.5 / tau, f_c + 0.5 / tau
@@ -346,6 +379,8 @@ def centre_frequency(ds, ch):
     f0 = retrieve_scalar_per_channel_by_name(
         ds, "transmit_frequency_start", ch)
     f1 = retrieve_scalar_per_channel_by_name(ds, "transmit_frequency_stop", ch)
+    # Use the midpoint of the transmit band if it is recorded; otherwise the
+    # nominal frequency.
     if f0 is not None and f1 is not None:
         return 0.5 * (f0 + f1)
     return retrieve_scalar_per_channel_by_name(ds, "frequency_nominal", ch)
@@ -401,11 +436,14 @@ def filter_response(vend, ch, f_abs):
     """
     needed = ["receiver_sampling_frequency", "WBT_decimation",
               "WBT_filter_r", "WBT_filter_i", "PC_filter_r", "PC_filter_i"]
+    # The file does not store the filter coefficients and rates: no response.
     if vend is None or any(k not in vend for k in needed):
         return None
     fs_rx = retrieve_scalar_per_channel_by_name(
         vend, "receiver_sampling_frequency", ch)
     d1 = retrieve_scalar_per_channel_by_name(vend, "WBT_decimation", ch)
+    # The coefficients are there, but this channel's receiver sample rate or
+    # decimation factor is missing or zero.
     if not fs_rx or not d1:
         return None
 
@@ -432,8 +470,17 @@ def segment_periodograms(x, fs, nperseg, noverlap, window):
     fs/2. Each row is a density in units^2/Hz, and the mean of the rows is
     the Welch PSD, whose integral over frequency equals the mean of |x|^2.
     """
+    # The segment length: nperseg, or the whole signal if it is shorter.
     nps = min(nperseg, len(x))
+    # The overlap: the requested one if given (at most one sample less than
+    # the segment), otherwise half a segment.
     nov = min(noverlap, nps - 1) if noverlap is not None else nps // 2
+    # scipy's spectrogram does the work of Welch's method without the final
+    # mean: it cuts x into segments of nps samples that overlap by nov,
+    # removes each segment's mean (detrend="constant"), multiplies it by the
+    # window, and returns |FFT|^2 / (fs * sum(w^2)) for every segment: the
+    # periodogram, a density in units^2/Hz. return_onesided=False keeps
+    # both positive and negative frequencies, because x is complex.
     f, _, p = signal.spectrogram(
         x,
         fs=fs,
@@ -445,7 +492,9 @@ def segment_periodograms(x, fs, nperseg, noverlap, window):
         scaling="density",
         mode="psd",
     )
-    # spectrogram returns (frequency, segment); give one row per segment.
+    # spectrogram returns the frequencies in FFT order (0 .. fs/2, then
+    # -fs/2 .. 0) and an array of shape (frequency, segment). fftshift puts
+    # the frequencies in increasing order, and .T gives one row per segment.
     return np.fft.fftshift(f), np.fft.fftshift(p, axes=0).T
 
 
@@ -463,28 +512,30 @@ def overlap_correlation(window, nperseg, noverlap, n_lags):
     rho2 = []
     for m in range(1, n_lags + 1):
         shift = m * step
+        # Segments m steps apart no longer overlap once the shift reaches
+        # the segment length; their correlation is zero from there on.
         if shift >= nperseg:
             break
         rho2.append((np.sum(w[:nperseg - shift] * w[shift:]) / np.sum(w ** 2)) ** 2)
     return np.array(rho2)
 
 
-def equivalent_dof(group_sizes, rho2):
+def equivalent_dof(segments_per_signal, rho2):
     """Return the equivalent degrees of freedom of a mean of periodograms.
 
-    group_sizes gives the number of segments taken from each independent
-    signal (one per ping, or one per ping and sector with "each"); segments
-    of different signals are assumed independent, and those of the same
-    signal are correlated by their overlap as given by rho2 (see
-    overlap_correlation). For complex circular Gaussian noise every
+    segments_per_signal gives the number of segments taken from each
+    independent signal (one per ping, or one per ping and sector with
+    "each"); segments of different signals are assumed independent, and
+    those of the same signal are correlated by their overlap as given by
+    rho2 (see overlap_correlation). For complex circular Gaussian noise every
     periodogram bin has 2 degrees of freedom, so K independent segments give
     2K. With overlap, the variance of the mean grows by the factor
     sum_g [K_g + 2 sum_m (K_g - m) rho(m)^2] / K, and the degrees of freedom
     shrink accordingly.
     """
-    k = sum(group_sizes)
+    k = sum(segments_per_signal)
     c = 0.0
-    for kg in group_sizes:
+    for kg in segments_per_signal:
         m = np.arange(1, min(kg, rho2.size + 1))
         c += kg + 2 * np.sum((kg - m) * rho2[:m.size])
     return 2 * k ** 2 / c
@@ -515,10 +566,13 @@ def watts_scale(z_rx, z_td, n_sectors, beam_combine):
     For "each", every sector is treated as a separate receiver with N_u = 1.
     """
     k = (abs(z_rx + z_td) / z_rx) ** 2 / z_td / (2 * np.sqrt(2)) ** 2
+    # The complex mean of N_u sectors: Eq. 13 of [A24] as it stands.
     if beam_combine == "mean":
         return n_sectors * k
+    # The complex sum is N_u times the mean, so its power is N_u^2 times.
     if beam_combine == "sum":
         return k / n_sectors
+    # "each": the PSD is the mean of the sectors' PSDs, each a receiver.
     return k
 
 
@@ -533,11 +587,33 @@ def channel_psd(cplx, fs, nperseg, noverlap, window,
     periodograms of all Welch segments of all signals, taken in ping order;
     if n_windows is given, only the first n_windows segments are used.
 
+    In outline: each ping's time series (a "signal") is cut into
+    overlapping segments, and segment_periodograms returns one periodogram
+    per segment, like the columns of a spectrogram. The periodograms of all
+    signals are summed bin by bin into psd_sum, and at the end the sum is
+    divided by the total number of segments, n. That is, every segment has
+    the same weight, whichever ping it came from.
+
+    Pings with fewer than nperseg valid samples are skipped, so every
+    spectrum has the same nperseg frequency bins.
+
     Returns (freq, psd, n, dof): the number of segments averaged and the
     equivalent degrees of freedom of the mean (see equivalent_dof). Returns
-    (None, None, 0, 0) if no ping has enough valid samples.
+    (None, None, 0, 0) if no ping has at least nperseg valid samples.
     """
-    total, freq, groups, seg_len, seg_ovl = None, None, [], None, None
+    psd_sum = None           # sum of all periodograms, bin by bin
+    freq = None              # their frequencies, from -fs/2 to fs/2
+    # The number of segments taken from each signal (each ping, or each
+    # ping and sector with "each"), in order. Their sum is the number of
+    # segments averaged; the individual counts are needed only for the
+    # degrees of freedom, because overlapping segments of the same signal
+    # are correlated while those of different signals are not.
+    segments_per_signal = []
+    # The overlap between segments: --noverlap if given (at most one sample
+    # less than a segment), otherwise half a segment.
+    seg_ovl = (min(noverlap, nperseg - 1) if noverlap is not None
+               else nperseg // 2)
+
     for ping in cplx:
         # Give every ping the shape (sector, sample), with one row if the
         # data have no sector dimension.
@@ -547,45 +623,63 @@ def channel_psd(cplx, fs, nperseg, noverlap, window,
         # Drop NaN padding; pings can have different numbers of samples.
         valid = np.all(np.isfinite(ping), axis=0)
         ping = ping[:, valid]
-        if ping.shape[1] < 8:
+        # If the ping is shorter than one segment, skip it. (scipy would
+        # shorten the segment to fit, giving a spectrum with fewer
+        # frequency bins that could not be added to the others.)
+        if ping.shape[1] < nperseg:
             continue
 
-        # Combine the sectors as requested.
+        # Combine the sectors as requested, giving a list of the signals
+        # whose spectra are computed: one, or one per sector for "each".
         if beam_combine == "mean":
+            # The complex mean of the sectors (Eq. 8 of [A24]).
             sigs = [ping.mean(axis=0)]
         elif beam_combine == "sum":
+            # The complex sum: N_u times the mean.
             sigs = [ping.sum(axis=0)]
         else:
             # beam_combine == "each": treat every sector as its own signal.
             sigs = list(ping)
 
         for s in sigs:
+            # The periodograms of this signal's segments: an array with one
+            # row per segment and one column per frequency bin (nperseg of
+            # them). They are densities in linear units (sample units^2/Hz).
             f, p = segment_periodograms(s, fs, nperseg, noverlap, window)
-            if total is not None and p.shape[1] != total.size:
-                # Skip a ping whose segment length was shortened because
-                # it had fewer than nperseg samples.
-                continue
-            if total is None:
-                freq, total = f, np.zeros(p.shape[1])
-                seg_len = p.shape[1]
-                seg_ovl = (min(noverlap, seg_len - 1) if noverlap is not None
-                           else seg_len // 2)
+
+            # If this is the first signal used, set up the sum.
+            if psd_sum is None:
+                freq, psd_sum = f, np.zeros(p.shape[1])
+
+            # If a number of windows was requested, keep only as many of
+            # this signal's segments as are still needed to reach it.
             if n_windows is not None:
-                p = p[:n_windows - sum(groups)]
-            total += p.sum(axis=0)
-            groups.append(p.shape[0])
-            if n_windows is not None and sum(groups) >= n_windows:
+                p = p[:n_windows - sum(segments_per_signal)]
+
+            # Add the periodograms to the sum, bin by bin, and count them.
+            psd_sum += p.sum(axis=0)
+            segments_per_signal.append(p.shape[0])
+
+            # If the requested number of windows has been reached, stop
+            # taking segments from the remaining sectors of this ping ...
+            if n_windows is not None and sum(segments_per_signal) >= n_windows:
                 break
-        if n_windows is not None and groups and sum(groups) >= n_windows:
+        # ... and from the remaining pings.
+        if (n_windows is not None and segments_per_signal
+                and sum(segments_per_signal) >= n_windows):
             break
 
-    # Average the periodograms over segments, pings (and sectors, for
-    # "each").
-    n = sum(groups)
+    # The PSD is the sum divided by the total number of segments, n, from all
+    # pings (and sectors, for "each"). It is still in linear units; levels
+    # in dB are computed only for printing and plotting.
+    n = sum(segments_per_signal)
+    # If no ping had at least one segment's worth of valid samples, there
+    # is no PSD.
     if n == 0:
         return None, None, 0, 0
-    rho2 = overlap_correlation(window, seg_len, seg_ovl, max(groups) - 1)
-    return freq, total / n, n, equivalent_dof(groups, rho2)
+    rho2 = overlap_correlation(window, nperseg, seg_ovl,
+                               max(segments_per_signal) - 1)
+    return freq, psd_sum / n, n, equivalent_dof(segments_per_signal, rho2)
 
 
 def write_csv(path, results, args):
@@ -714,12 +808,19 @@ def build_parser():
 def main(argv=None):
     ap = build_parser()
     args = ap.parse_args(argv)
+    # Check what argparse cannot: --n-windows must be at least one window,
     if args.n_windows is not None and args.n_windows < 1:
         ap.error("--n-windows must be at least 1")
+    # and the confidence level a probability strictly between 0 and 1.
     if not 0 < args.confidence < 1:
         ap.error("--confidence must be between 0 and 1")
+    # Default segment length: 1000 samples, the number of points in the EK80
+    # software's noise spectrum, so that the frequency resolution is the same.
     if args.nperseg is None:
         args.nperseg = EK80_POINTS
+    # Default sector combination: the complex mean (Eq. 8 of [A24]), or, with
+    # --ek80-display, the mean of the sectors' spectra, as the EK80 software
+    # does.
     if args.beam_combine is None:
         args.beam_combine = "each" if args.ek80_display else "mean"
 
@@ -749,6 +850,8 @@ def main(argv=None):
             # Order the dimensions as (ping_time, beam, range_sample), or
             # (ping_time, range_sample) if there is no beam dimension.
             order = ["ping_time"]
+            # Split-beam channels have a beam (sector) dimension; others do
+            # not.
             if "beam" in da.dims:
                 order.append("beam")
             order.append("range_sample")
@@ -757,6 +860,8 @@ def main(argv=None):
             # Step 4: Find the sample rate of the decimated signal and the
             # centre of the window used to undo the decimation aliasing.
             dt = retrieve_scalar_per_channel_by_name(ds, "sample_interval", ch)
+            # Without a valid sample interval the sample rate, and so the
+            # frequency axis, is unknown: skip the channel.
             if dt is None or dt <= 0:
                 print(f"  {ch}: no sample_interval, skipping")
                 continue
@@ -776,11 +881,15 @@ def main(argv=None):
             # PSD and be counted in the number of sectors.
             if cplx.ndim == 3:
                 present = np.isfinite(cplx).any(axis=(0, 2))
+                # Only if at least one sector is empty in every ping.
                 if not present.all():
                     print(f"    dropping {int((~present).sum())} sector(s) "
                           f"with no data (echopype padding)")
                     cplx = cplx[:, present, :]
             min_sample = args.min_sample
+            # Unless --keep-pulse is given, find where the burst at the start
+            # of each ping ends, and start after it (or at --min-sample, if
+            # later).
             if not args.keep_pulse:
                 end = pulse_end_sample(cplx)
                 print(f"    start-of-ping burst ends at sample {end} "
@@ -795,9 +904,15 @@ def main(argv=None):
                 min_sample, args.max_sample, args.beam_combine,
                 args.n_windows,
             )
+            # channel_psd found no ping with enough valid samples: skip the
+            # channel.
             if freq is None:
-                print(f"  {ch}: not enough valid samples, skipping")
+                print(f"    no ping has {args.nperseg} valid samples (one "
+                      f"segment) after sample {min_sample}; skipping "
+                      f"{ch}")
                 continue
+            # The file has fewer segments than --n-windows asked for. All of
+            # them were used, but the result is not at the requested N: warn.
             if args.n_windows is not None and n_win < args.n_windows:
                 print(f"    WARNING: only {n_win} Welch segments available, "
                       f"fewer than --n-windows {args.n_windows}; using all")
@@ -817,6 +932,7 @@ def main(argv=None):
             # Step 8: Optionally compute the response of the receiver's two
             # filter stages for the overlay.
             H = filter_response(vend, ch, freq) if args.show_filter else None
+            # --show-filter was given, but the file has no filter coefficients.
             if args.show_filter and H is None:
                 print(f"    no filter coefficients for {ch}")
 
@@ -831,12 +947,20 @@ def main(argv=None):
             # [A24]). The transducer impedance comes from --z-transducer,
             # the calibration table or the 75 ohm default, in that order.
             psd_w = None
+            # Physical units need the conversion to W/Hz; --units relative
+            # skips it.
             if unit in ("upa", "watts"):
                 z_rx = retrieve_scalar_per_channel_by_name(
                     vend, "impedance_transceiver", ch)
+                # The conversion needs the transceiver impedance; without it
+                # only relative units are possible.
                 if not z_rx:
                     sys.exit(f"{ch}: no transceiver impedance in file; "
                              "use --units relative")
+                # The transducer impedance: --z-transducer if given; otherwise
+                # the calibration table's, interpolated to every frequency, if
+                # the table has impedances; otherwise echopype's 75 ohm
+                # default.
                 if args.z_transducer is not None:
                     z_td, z_source = args.z_transducer, "--z-transducer"
                 elif cal is not None and np.isfinite(cal[2]).all():
@@ -853,40 +977,55 @@ def main(argv=None):
                 print(f"    z_rx = {z_rx:.0f} ohm, z_td = {z_text} ohm "
                       f"({z_source}), sectors = {n_sectors}")
 
-            # Step 11: Compute the conversion from dB re 1 W/Hz to
-            # dB re 1 uPa/sqrt(Hz) (see README.md), using the
-            # calibrated gain g(f) if available and the nominal gain
-            # otherwise. It is an array over frequency for a calibrated
-            # gain, or a single value for the nominal gain.
-            offset, gain_source = None, None
+            # Step 11: Derive the receive sensitivity M of the transducer, in
+            # W/uPa^2: the power it delivers into a matched load per unit
+            # mean-square pressure, so that P = M * p_a^2 (see "Acoustic
+            # level" in the walkthrough, docs/ekPSD_walkthrough.pdf, and in
+            # README.md). M comes from the calibrated gain g(f) if available
+            # and from the nominal gain otherwise. It is an array over
+            # frequency for a calibrated gain, or a single value for the
+            # nominal gain. It stays None if it can't be derived.
+            M, gain_source = None, None
             # The EK80 Diagnostics -> Noise tab uses the nominal gain even
             # when a calibration table is present (see "Matching the EK80
             # Diagnostics -> Noise tab" in README.md), so --ek80-display
             # does the same.
             if psd_w is not None and cal is not None and not args.ek80_display:
-                offset = upa_offset_db_calibrated(freq, cal, c, args.rho)
+                M = receive_sensitivity_calibrated(freq, cal, c, args.rho)
                 gain_source = "calibrated gain"
+                M_db = 10 * np.log10(M)
                 print(f"    calibrated gain: {cal[0].size} points, "
                       f"{cal[0][0]/1e3:g}-{cal[0][-1]/1e3:g} kHz, "
                       f"{cal[1].min():.2f}-{cal[1].max():.2f} dB; c = {c:.1f} "
-                      f"m/s, rho = {args.rho:g} -> dB re 1 uPa/sqrt(Hz) = "
-                      f"dB re 1 W/Hz + {offset.min():.1f} to "
-                      f"{offset.max():.1f} dB")
+                      f"m/s, rho = {args.rho:g} -> receive sensitivity "
+                      f"M = {M_db.min():.1f} to {M_db.max():.1f} "
+                      f"dB re 1 W/uPa^2, so dB re 1 uPa/sqrt(Hz) = "
+                      f"dB re 1 W/Hz + {-M_db.max():.1f} to "
+                      f"{-M_db.min():.1f} dB")
+            # Otherwise, if the PSD is in W/Hz, use the nominal gain, scaled
+            # with frequency as (f/f_n)^2,
             elif psd_w is not None:
                 gain = nominal_gain_db(vend, ds, ch)
+                # provided the file records the nominal gain and nominal
+                # frequency.
                 if gain is not None and f_nom:
-                    offset = upa_offset_db(gain, f_nom, c, args.rho)
+                    M = receive_sensitivity(gain, f_nom, c, args.rho)
                     gain_source = "nominal gain"
+                    M_db = 10 * np.log10(M)
                     print(f"    nominal gain: {gain:.1f} dB at {f_nom/1e3:g} "
                           f"kHz; c = {c:.1f} m/s, rho = {args.rho:g} -> "
-                          f"dB re 1 uPa/sqrt(Hz) = dB re 1 W/Hz "
-                          f"+ {offset:.1f} dB")
-            if unit == "upa" and offset is None:
+                          f"receive sensitivity M = {M_db:.1f} dB re "
+                          f"1 W/uPa^2, so dB re 1 uPa/sqrt(Hz) = "
+                          f"dB re 1 W/Hz + {-M_db:.1f} dB")
+            # uPa was asked for, but no gain was found: fall back to W/Hz and
+            # say so.
+            if unit == "upa" and M is None:
                 print("    no transducer gain in file; reporting dB re 1 W/Hz")
                 unit = "watts"
-            # Step 12: Convert the PSD to mean-square pressure per hertz,
-            # whose level is in dB re 1 uPa/sqrt(Hz).
-            psd_upa = None if offset is None else psd_w * 10 ** (offset / 10)
+            # Step 12: Convert the PSD from W/Hz to mean-square pressure per
+            # hertz, p_a^2 = P / M, in uPa^2/Hz; its level is in
+            # dB re 1 uPa/sqrt(Hz).
+            psd_upa = None if M is None else psd_w / M
 
             # With --ek80-display, convert every PSD from power per hertz to
             # power per spectral point, by multiplying by the point spacing
@@ -909,16 +1048,21 @@ def main(argv=None):
             # be applied to the means afterwards.
             band = summary_band(ds, ch)
             stats = {}
+            # Only if the file records the transmit band (see summary_band).
             if band is not None:
                 print(f"    summary band         : {band[0]/1e3:.3f}-"
                       f"{band[1]/1e3:.3f} kHz")
                 for key, spec in (("upa", psd_upa), ("watts", psd_w),
                                   ("relative", psd)):
+                    # For each unit that could be computed (W/Hz and uPa need
+                    # the impedances, and uPa the gain as well).
                     if spec is not None:
                         stats[key] = noise_summary(
                             freq, spec, band[0], band[1], f_nom,
                             args.cw_noise_bandwidth,
                             mean_over_all=args.ek80_display)
+            # Unit labels: per spectral point with --ek80-display, per hertz
+            # otherwise.
             if args.ek80_display:
                 names = {"upa": "dB re 1 uPa (per spectral point)",
                          "watts": "dB re 1 W (per spectral point)",
@@ -930,6 +1074,8 @@ def main(argv=None):
             for name in stats.get(unit, {}):
                 v = 10 * np.log10(stats[unit][name])
                 line = f"{v:7.1f} {names[unit]}"
+                # Also give the value in the other physical unit, in
+                # parentheses, if it was computed.
                 if other in stats:
                     v2 = 10 * np.log10(stats[other][name])
                     line += f"  ({v2:.1f} {names[other]})"
@@ -939,30 +1085,36 @@ def main(argv=None):
             shown = {"upa": psd_upa, "watts": psd_w, "relative": psd}[unit]
             results[str(ch)] = dict(freq=freq, psd=shown, fs=fs, H=H,
                                     settings=settings_summary(ds, ch),
-                                    offset=offset, gain_source=gain_source,
+                                    M=M, gain_source=gain_source,
                                     stats=stats.get(unit, {}), unit=unit,
                                     delta_f=(fs / EK80_POINTS
                                              if args.ek80_display else None),
                                     n_win=n_win, dof=dof, ci=ci,
                                     unit_name=names[unit])
 
+    # No channel could be processed (no complex samples, or no valid data):
+    # there is nothing to plot.
     if not results:
         sys.exit("No complex data could be processed.")
 
     # ------------------------------------------------------------------ plot
     # Step 15: Plot one axis per channel, stacked vertically, with the
-    # optional filter overlay, a second axis where the conversion is a
-    # single offset, and the three noise values in a box.
+    # optional filter overlay, a second axis in the other unit where the
+    # receive sensitivity is a single value, and the three noise values in a
+    # box.
     n = len(results)
     fig, axes = plt.subplots(n, 1, figsize=(10, 3.5 * n), squeeze=False)
     axes = axes[:, 0]
     for ax, (ch, r) in zip(axes, results.items()):
-        freq, psd, H, offset = r["freq"], r["psd"], r["H"], r["offset"]
+        freq, psd, H, M = r["freq"], r["psd"], r["H"], r["M"]
         psd_db = 10 * np.log10(psd + np.finfo(float).tiny)
-        # A second y axis can only show the other unit when the conversion
-        # is a single offset (nominal gain), not when it varies with
-        # frequency (calibrated gain).
-        constant = offset is not None and np.ndim(offset) == 0
+        # A second y axis can only show the other unit when the receive
+        # sensitivity M is a single value (nominal gain), not when it
+        # varies with frequency (calibrated gain). Then a level in
+        # dB re 1 uPa/sqrt(Hz) is the level in dB re 1 W/Hz plus
+        # upa_minus_w_db = -10*log10(M), at every frequency.
+        single_M = M is not None and np.ndim(M) == 0
+        upa_minus_w_db = -10 * np.log10(M) if single_M else None
         # The confidence interval is a constant offset in dB (see
         # confidence_factors).
         ci_lo_db = psd_db + 10 * np.log10(r["ci"][0])
@@ -973,6 +1125,8 @@ def main(argv=None):
                         label=f"{100*args.confidence:g}% confidence interval "
                               f"($\\nu$ = {r['dof']:.0f})")
         H_db_scaled = None
+        # With --show-filter, if the file has the coefficients, overlay the
+        # filter response.
         if H is not None:
             # Shift the filter response so that it equals the median PSD
             # level over the band where the response is within 3 dB of its
@@ -991,30 +1145,37 @@ def main(argv=None):
         upa_label = "dB re 1 $\\mu$Pa/$\\sqrt{\\mathrm{Hz}}$"
         w_label = "dB re 1 W/Hz"
         quantity = "PSD"
+        # With --ek80-display the levels are per spectral point; label them so.
         if r["delta_f"]:
             # EK80 Diagnostics -> Noise tab convention: power per spectral
             # point, with the points Delta_f = fs/1000 apart.
             quantity = f"Power per spectral point, $\\Delta f$ = {r['delta_f']:.4g} Hz"
             upa_label = "dB re 1 $\\mu$Pa"
             w_label = "dB re 1 W"
+        # Label the left axis in the plotted unit, and add a right axis in the
+        # other physical unit if the receive sensitivity is a single value.
         if r["unit"] == "upa":
             ax.set_ylabel(f"{quantity}\n({upa_label}, {r['gain_source']})")
-            if constant:
+            # Only for the nominal gain, a single value of M.
+            if single_M:
                 # The right axis shows the same PSD in dB re 1 W/Hz.
                 sec = ax.secondary_yaxis(
-                    "right", functions=(lambda y, o=offset: y - o,
-                                        lambda y, o=offset: y + o))
+                    "right", functions=(lambda y, d=upa_minus_w_db: y - d,
+                                        lambda y, d=upa_minus_w_db: y + d))
                 sec.set_ylabel(w_label)
+        # W/Hz on the left; uPa/sqrt(Hz) on the right if M is a single value.
         elif r["unit"] == "watts":
             ax.set_ylabel(f"{quantity}\n({w_label})")
-            if constant:
+            # Only for the nominal gain, a single value of M.
+            if single_M:
                 # The right axis shows the same PSD in dB re 1 uPa/sqrt(Hz).
                 sec = ax.secondary_yaxis(
-                    "right", functions=(lambda y, o=offset: y + o,
-                                        lambda y, o=offset: y - o))
+                    "right", functions=(lambda y, d=upa_minus_w_db: y + d,
+                                        lambda y, d=upa_minus_w_db: y - d))
                 sec.set_ylabel(f"{upa_label}\n({r['gain_source']})")
         else:
             ax.set_ylabel("PSD (dB re 1 unit$^2$/Hz,\nuncalibrated)")
+        # Show the three noise summary values in a box, if they were computed.
         if r["stats"]:
             lines = []
             for name, val in r["stats"].items():
@@ -1029,6 +1190,7 @@ def main(argv=None):
              "Diagnostics -> Noise tab convention"
              if args.ek80_display else "Welch PSD of EK80 complex samples")
     n_all = sorted(set(r["n_win"] for r in results.values()))
+    # Put N in the figure title if it is the same for every channel.
     if len(n_all) == 1:
         title += f" (N = {n_all[0]})"
     fig.suptitle(f"{title}\n{args.rawfile}")
@@ -1038,17 +1200,22 @@ def main(argv=None):
     # and frequency, so that the plot can be reproduced elsewhere.
     if args.csv or args.out:
         print()  # separate the last channel's block from the "Saved" lines
+    # Write the CSV file if --csv was given.
     if args.csv:
         write_csv(args.csv, results, args)
         print(f"Saved {args.csv}")
 
     # Step 17: Save the figure and show it.
+    # Save the figure if --out was given,
     if args.out:
         fig.savefig(args.out, dpi=150)
         print(f"Saved {args.out}")
+    # and open the plot window unless --no-show was given.
     if not args.no_show:
         plt.show()
 
 
+# Run main() when the file is run as a script (the ekPSD command calls main()
+# directly).
 if __name__ == "__main__":
     main()

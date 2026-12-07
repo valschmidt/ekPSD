@@ -91,14 +91,17 @@ for ax, ch in zip(axes[:, 0], channels):
         The defaults of the call below are those described in the ekPSD
         README; the arguments are kept so that alternatives can be tested.
         """
-        f, psd = m.channel_psd(x[k:k + 1], fs, nperseg, None, "hann", i0, i1, combine)
+        f, psd, _, _ = m.channel_psd(x[k:k + 1], fs, nperseg, None, "hann",
+                                     i0, i1, combine)
         f = m.absolute_frequency(f, fc, fs)
         o = np.argsort(f)
         f, psd = f[o], psd[o]
         p_w = psd * m.watts_scale(z_rx, Z_TD, 4, combine)
-        off = (m.upa_offset_db_calibrated(f, cal, c, RHO) if cal is not None and use_cal
-               else m.upa_offset_db(gain, fn, c, RHO))
-        return f, 10 * np.log10(p_w) + off
+        # The receive sensitivity M in W/uPa^2; p_a^2 = P / M.
+        M = (m.receive_sensitivity_calibrated(f, cal, c, RHO)
+             if cal is not None and use_cal
+             else m.receive_sensitivity(gain, fn, c, RHO))
+        return f, 10 * np.log10(p_w / M)
 
     diffs_hz, diffs_ek, checks = [], [], []
     for (_, pn) in sorted(k for k in recs if k[0] == ch):
